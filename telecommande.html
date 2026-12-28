@@ -49,6 +49,23 @@ li.tr button{padding:6px 10px}
 .toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:8px 14px;border-radius:20px;font-size:13px;display:none;z-index:20}
 .toast.on{display:block}
 .pin{margin:40px 20px;display:flex;flex-direction:column;gap:10px}
+.ctl{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px}
+.ctl input[type=range]{flex:1;padding:0;accent-color:var(--air)}
+.ctl .v{min-width:44px;text-align:right}
+.ctl button{padding:5px 12px}
+.trans{margin-top:8px;padding-top:8px;border-top:1px solid var(--line);font-size:13px;display:none}
+.trans .row button{padding:5px 14px}
+.trans button.on{border-color:var(--air);color:var(--air);background:rgba(62,207,142,.15)}
+.trans button.bad{border-color:var(--bad);color:var(--bad);background:rgba(255,107,107,.15)}
+.traj{display:flex;gap:6px;margin:10px 12px 4px}
+.traj button{flex:1;padding:8px 4px;font-size:13px}
+.traj button.on{border-color:var(--cue);color:var(--cue);background:rgba(78,163,255,.12)}
+li.sh{padding:12px 4px 4px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);border-bottom:0}
+li.tr{position:relative;background:var(--bg);touch-action:pan-y;transition:background .15s}
+li.tr .why{display:block;color:var(--mut);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.swl{position:absolute;top:0;bottom:0;display:flex;align-items:center;font-size:13px;font-weight:600;padding:0 14px;pointer-events:none;opacity:0}
+.hint{padding:6px 16px 0;font-size:11px;color:var(--mut)}
+.toast button{margin-left:10px;padding:2px 10px;font-size:12px}
 </style>
 </head>
 <body>
@@ -68,11 +85,19 @@ li.tr button{padding:6px 10px}
     <div class="bar"><i id="nBar"></i></div>
     <div class="row small muted"><span id="nPos">0:00</span><span class="sp"></span><span id="nRem"></span></div>
     <div class="row" style="margin-top:8px"><button id="bPlay" class="air">⏯ Pause / Lecture</button><button id="bNext">⏭ Enchaîner</button><button id="bFire" title="C'est le feu !">🔥</button></div>
+    <div class="ctl"><span>🔊</span><input type="range" id="vol" min="0" max="100" step="1"><span class="v" id="volV"></span></div>
+    <div class="ctl"><span>Fondu</span><button id="fMinus">−</button><span class="v" id="fadeV" style="text-align:center"></span><button id="fPlus">+</button><span class="sp" style="flex:1"></span></div>
     <div class="next" id="nNext"></div>
+    <div class="trans" id="trans"><div class="small muted">DERNIER ENCHAÎNEMENT</div><div id="trT" style="margin:3px 0 6px"></div><div class="row"><button id="rUp">👍 Bonne</button><button id="rDown">👎 Ratée</button></div></div>
   </div>
-  <div class="tabs"><button data-tab="lib" class="on">Bibliothèque</button><button data-tab="file">File <span id="qN"></span></button></div>
-  <div id="vLib"><div class="search"><input id="q" type="search" placeholder="Rechercher titre, artiste, genre…"></div><ul id="lib"></ul><div class="small muted" id="libMore" style="padding:10px 16px"></div></div>
-  <div id="vFile" style="display:none"><ul id="file"></ul></div>
+  <div class="tabs"><button data-tab="lib" class="on">Bibliothèque</button><button data-tab="file">File <span id="qN"></span></button><button data-tab="after">Après</button></div>
+  <div id="vLib"><div class="hint">Glisse un morceau : → en fin de file · ← en premier dans la file</div><div class="search"><input id="q" type="search" placeholder="Rechercher titre, artiste, genre…"></div><ul id="lib"></ul><div class="small muted" id="libMore" style="padding:10px 16px"></div></div>
+  <div id="vFile" style="display:none"><div class="hint">Glisse vers la droite pour retirer un morceau de la file</div><ul id="file"></ul></div>
+  <div id="vAfter" style="display:none">
+    <div class="traj" id="traj"><button data-traj="-1">↘ Redescendre</button><button data-traj="0">→ Maintenir</button><button data-traj="1">↗ Monter</button></div>
+    <div class="hint" id="afterRef"></div>
+    <ul id="after"></ul>
+  </div>
 </div>
 <div class="sheet" id="sheet"><div class="box">
   <div class="h" id="sT"></div>
@@ -166,6 +191,16 @@ function renderNow() {
   $('#bFire').textContent = a ? '🔥' + (a.fire ? ' ×' + a.fire : '') : '🔥';
   $('#bFire').style.cssText = a && a.fired ? 'border-color:#ff7a2f;color:#ffb27a;background:rgba(255,122,47,.18)' : 'opacity:.6';
   $('#qN').textContent = st.queue && st.queue.length ? '(' + st.queue.length + ')' : '';
+  if (!volDrag && st.vol != null && Date.now() - volSent > 1500) { $('#vol').value = st.vol; $('#volV').textContent = st.vol + ' %'; }
+  if (st.fade != null && Date.now() - fadeSent > 1500) { fadeLoc = st.fade; $('#fadeV').textContent = st.fade ? st.fade + ' s' : 'sec'; }
+  const tr = st.trans;
+  $('#trans').style.display = tr ? 'block' : 'none';
+  if (tr) {
+    $('#trT').innerHTML = esc(tr.ta) + ' <span class="muted">→</span> ' + esc(tr.tb);
+    $('#rUp').classList.toggle('on', tr.v > 0); $('#rDown').classList.toggle('bad', tr.v < 0);
+  }
+  document.querySelectorAll('#traj [data-traj]').forEach(b => b.classList.toggle('on', +b.dataset.traj === (st.traj || 0)));
+  renderAfter();
 }
 setInterval(() => {
   if (!st.onAir) return;
@@ -199,14 +234,91 @@ function renderFile() {
 }
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
   tab = b.dataset.tab; document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
-  $('#vLib').style.display = tab === 'lib' ? '' : 'none'; $('#vFile').style.display = tab === 'file' ? '' : 'none';
+  $('#vLib').style.display = tab === 'lib' ? '' : 'none'; $('#vFile').style.display = tab === 'file' ? '' : 'none'; $('#vAfter').style.display = tab === 'after' ? '' : 'none';
+  if (tab === 'after') { afterKey = ''; renderAfter(); }
 });
-$('#lib').onclick = e => { const li = e.target.closest('li.tr'); if (!li) return; sel = byId.get(li.dataset.id); $('#sT').textContent = sel.title + ' — ' + sel.artist; $('#sheet').classList.add('on'); };
+$('#lib').onclick = e => { const li = e.target.closest('li.tr'); if (!li || swiped()) return; sel = byId.get(li.dataset.id); $('#sT').textContent = sel.title + ' — ' + sel.artist; $('#sheet').classList.add('on'); };
 $('#file').onclick = async e => {
-  const li = e.target.closest('li.tr'); if (!li) return;
+  const li = e.target.closest('li.tr'); if (!li || swiped()) return;
   const b = e.target.closest('button');
-  if (b) { await cmd({type: b.dataset.q === 'del' ? 'qdel' : 'qmove', i: +li.dataset.i, dir: b.dataset.q === 'up' ? -1 : 1}); return; }
+  if (b && b.dataset.q === 'del') return qDel(li);
+  if (b) { await cmd({type: 'qmove', i: +li.dataset.i, dir: b.dataset.q === 'up' ? -1 : 1}); return; }
 };
+$('#after').onclick = e => { const li = e.target.closest('li.tr'); if (!li || swiped()) return; sel = byId.get(li.dataset.id); if (!sel) return; $('#sT').textContent = sel.title + ' — ' + sel.artist; $('#sheet').classList.add('on'); };
+/* ---------- v25 : volume, fondu, transitions, onglet Après, gestes ---------- */
+let volDrag = false, volSent = 0, volT = null, fadeSent = 0, fadeLoc = 0, afterKey = '';
+$('#vol').addEventListener('input', e => {
+  volDrag = true; volSent = Date.now(); $('#volV').textContent = e.target.value + ' %';
+  clearTimeout(volT); volT = setTimeout(() => cmd({type: 'vol', v: +e.target.value}), 120);
+});
+$('#vol').addEventListener('change', e => { volDrag = false; volSent = Date.now(); clearTimeout(volT); cmd({type: 'vol', v: +e.target.value}); });
+const fadeStep = d => { fadeLoc = Math.max(0, Math.min(30, fadeLoc + d)); fadeSent = Date.now(); $('#fadeV').textContent = fadeLoc ? fadeLoc + ' s' : 'sec'; clearTimeout(fadeStep.t); fadeStep.t = setTimeout(() => cmd({type: 'fade', v: fadeLoc}), 400); };
+$('#fMinus').onclick = () => fadeStep(-1); $('#fPlus').onclick = () => fadeStep(1);
+const rate = async v => { const tr = st.trans; if (!tr) return; const was = tr.v; if (await cmd({type: 'rate', a: tr.a, b: tr.b, v})) toast(was === v ? 'Note retirée' : v > 0 ? '👍 Bonne transition retenue' : '👎 Transition ratée retenue'); };
+$('#rUp').onclick = () => rate(1); $('#rDown').onclick = () => rate(-1);
+$('#traj').onclick = async e => { const b = e.target.closest('[data-traj]'); if (!b) return; document.querySelectorAll('#traj [data-traj]').forEach(x => x.classList.toggle('on', x === b)); await cmd({type: 'traj', v: +b.dataset.traj}); };
+function renderAfter() {
+  if (tab !== 'after') return;
+  const S = st.sugg, key = JSON.stringify(S) + (st.queue || []).join();
+  if (key === afterKey || swipe) return; afterKey = key;
+  $('#afterRef').textContent = S ? `Après « ${S.ref} »` : '';
+  $('#after').innerHTML = S && S.items.length ? S.items.map(x => { const t = byId.get(x.id); if (!t) return ''; return (x.h ? `<li class="sh">${esc(x.h)}</li>` : '') + `<li class="tr" data-id="${esc(t.id)}"><div class="m"><b>${esc(t.title)}</b><small>${esc(t.artist)}${t.bpm ? ' · ' + t.bpm.toFixed(0) : ''}${t.e ? ' · ⚡' + t.e : ''}${t.genre ? ' · ' + esc(t.genre) : ''}</small>${x.why ? `<span class="why">${esc(x.why)}</span>` : ''}</div></li>`; }).join('')
+    : `<li class="muted" style="padding:16px 4px">${S ? 'Aucune suggestion avec les réglages actuels.' : 'Les suggestions apparaissent quand un morceau est sur la platine ou dans la file.'}</li>`;
+}
+async function qDel(li) {
+  const i = +li.dataset.i, id = li.dataset.id, t = byId.get(id);
+  if (await cmd({type: 'qdel', i})) toastUndo(`Retiré : ${t ? t.title : ''}`, () => cmd({type: 'qins', id, i}));
+}
+function toastUndo(m, fn) {
+  $('#toast').innerHTML = esc(m) + '<button id="tUndo">Annuler</button>'; $('#toast').classList.add('on');
+  $('#tUndo').onclick = () => { $('#toast').classList.remove('on'); fn(); };
+  clearTimeout(toast.t); toast.t = setTimeout(() => $('#toast').classList.remove('on'), 5000);
+}
+// Gestes : glisser une ligne à droite ou à gauche (au-delà de 90 px) pour agir
+let swipe = null, swipeEnd = 0;
+const swiped = () => Date.now() - swipeEnd < 350;
+const SW = {
+  lib: {r: ['＋ Fin de file', '#3ecf8e'], l: ['⤴ En premier', '#4ea3ff']},
+  after: {r: ['＋ Fin de file', '#3ecf8e'], l: ['⤴ En premier', '#4ea3ff']},
+  file: {r: ['✕ Retirer', '#ff6b6b']}
+};
+['lib', 'after', 'file'].forEach(k => {
+  const ul = $('#' + k);
+  ul.addEventListener('touchstart', e => {
+    const li = e.target.closest('li.tr'); if (!li || e.touches.length > 1) return;
+    swipe = {li, k, x0: e.touches[0].clientX, y0: e.touches[0].clientY, dx: 0, dir: null};
+  }, {passive: true});
+  ul.addEventListener('touchmove', e => {
+    if (!swipe || swipe.k !== k) return;
+    const dx = e.touches[0].clientX - swipe.x0, dy = e.touches[0].clientY - swipe.y0;
+    if (!swipe.dir) { if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return; swipe.dir = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v'; }
+    if (swipe.dir !== 'h') return;
+    const side = dx > 0 ? 'r' : 'l', act = SW[k][side];
+    swipe.dx = act ? dx : dx / 6;
+    const li = swipe.li, over = Math.abs(swipe.dx) > 90;
+    li.style.transform = `translateX(${swipe.dx}px)`; li.style.transition = 'none';
+    li.style.background = act ? act[1] + (over ? '55' : '22') : '';
+    if (act) { let lab = li.querySelector('.swl'); if (!lab) { lab = document.createElement('span'); lab.className = 'swl'; li.appendChild(lab); } lab.textContent = act[0]; lab.style.opacity = Math.min(1, Math.abs(dx) / 90); lab.style[side === 'r' ? 'left' : 'right'] = (-Math.abs(swipe.dx)) + 'px'; lab.style[side === 'r' ? 'right' : 'left'] = ''; lab.style.color = act[1]; }
+    if (over && !swipe.buzz) { swipe.buzz = true; navigator.vibrate && navigator.vibrate(15); }
+    if (!over) swipe.buzz = false;
+  }, {passive: true});
+  const end = async () => {
+    if (!swipe || swipe.k !== k) return;
+    const {li, dx, dir} = swipe; swipe = null;
+    if (dir === 'h') swipeEnd = Date.now();
+    li.style.transition = 'transform .18s'; li.style.transform = ''; li.style.background = '';
+    const lab = li.querySelector('.swl'); if (lab) lab.remove();
+    if (dir !== 'h' || Math.abs(dx) < 90) { afterKey = ''; return; }
+    const side = dx > 0 ? 'r' : 'l'; if (!SW[k][side]) return;
+    navigator.vibrate && navigator.vibrate(30);
+    const id = li.dataset.id, t = byId.get(id);
+    if (k === 'file') return qDel(li);
+    const where = side === 'r' ? 'end' : 'next';
+    if (await cmd({type: 'queue', id, where})) toast((where === 'next' ? '⤴ En premier : ' : '＋ En fin de file : ') + (t ? t.title : ''));
+    afterKey = '';
+  };
+  ul.addEventListener('touchend', end); ul.addEventListener('touchcancel', end);
+});
 $('#sheet').onclick = async e => {
   const b = e.target.closest('button'); if (e.target.id === 'sheet') return $('#sheet').classList.remove('on');
   if (!b) return;
