@@ -66,6 +66,19 @@ li.tr .why{display:block;color:var(--mut);font-size:11px;white-space:nowrap;over
 .swl{position:absolute;top:0;bottom:0;display:flex;align-items:center;font-size:13px;font-weight:600;padding:0 14px;pointer-events:none;opacity:0}
 .hint{padding:6px 16px 0;font-size:11px;color:var(--mut)}
 .toast button{margin-left:10px;padding:2px 10px;font-size:12px}
+.cv{flex:0 0 42px;width:42px;height:42px;border-radius:6px;background:radial-gradient(circle,#3a4250 0 18%,#20252e 19% 100%) center/cover;box-shadow:0 0 0 1px rgba(255,255,255,.06)}
+.cv.big{flex:0 0 96px;width:96px;height:96px;border-radius:10px}
+.cv.sm{flex:0 0 26px;width:26px;height:26px;border-radius:4px;display:inline-block;vertical-align:middle;margin-right:6px}
+.nowTop{display:flex;gap:12px;align-items:center}
+.nowTop>div:last-child{flex:1;min-width:0}
+.poolBtn{margin:6px 12px 0;width:calc(100% - 24px);text-align:left;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.poolBtn.on{border-color:var(--cue);color:var(--cue)}
+.poolBox .box{max-height:80vh;overflow:auto}
+.poolBox label{display:flex;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px solid var(--line);font-size:15px}
+.poolBox label input{width:20px;height:20px}
+.poolBox .fh{padding:12px 2px 4px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
+.qlift{position:relative;z-index:5;background:var(--panel2)!important;box-shadow:0 6px 18px rgba(0,0,0,.5);transform:scale(1.02)}
+.poolBox .dot{width:10px;height:10px;border-radius:50%;display:inline-block}
 </style>
 </head>
 <body>
@@ -80,8 +93,9 @@ li.tr .why{display:block;color:var(--mut);font-size:11px;white-space:nowrap;over
 </div>
 <div id="main" style="display:none">
   <div class="now">
+    <div class="nowTop"><div class="cv big" id="nCv"></div><div>
     <div class="small muted">SUR LA PLATINE</div>
-    <div class="t" id="nT">—</div><div class="a" id="nA"></div>
+    <div class="t" id="nT">—</div><div class="a" id="nA"></div></div></div>
     <div class="bar"><i id="nBar"></i></div>
     <div class="row small muted"><span id="nPos">0:00</span><span class="sp"></span><span id="nRem"></span></div>
     <div class="row" style="margin-top:8px"><button id="bPlay" class="air">⏯ Pause / Lecture</button><button id="bNext">⏭ Enchaîner</button><button id="bFire" title="C'est le feu !">🔥</button></div>
@@ -92,9 +106,10 @@ li.tr .why{display:block;color:var(--mut);font-size:11px;white-space:nowrap;over
   </div>
   <div class="tabs"><button data-tab="lib" class="on">Bibliothèque</button><button data-tab="file">File <span id="qN"></span></button><button data-tab="after">Après</button></div>
   <div id="vLib"><div class="hint">Glisse un morceau : → en fin de file · ← en premier dans la file</div><div class="search"><input id="q" type="search" placeholder="Rechercher titre, artiste, genre…"></div><ul id="lib"></ul><div class="small muted" id="libMore" style="padding:10px 16px"></div></div>
-  <div id="vFile" style="display:none"><div class="hint">Glisse vers la droite pour retirer un morceau de la file</div><ul id="file"></ul></div>
+  <div id="vFile" style="display:none"><div class="hint">Glisse vers la droite pour retirer · appui long puis glisse pour déplacer</div><ul id="file"></ul></div>
   <div id="vAfter" style="display:none">
     <div class="traj" id="traj"><button data-traj="-1">↘ Redescendre</button><button data-traj="0">→ Maintenir</button><button data-traj="1">↗ Monter</button></div>
+    <button class="poolBtn" id="poolBtn">Puiser dans : toute la bibliothèque ▾</button>
     <div class="hint" id="afterRef"></div>
     <ul id="after"></ul>
   </div>
@@ -105,6 +120,12 @@ li.tr .why{display:block;color:var(--mut);font-size:11px;white-space:nowrap;over
   <button data-s="end">＋ Ajouter en fin de file</button>
   <button class="air" data-s="air">▶ Lancer maintenant sur la platine…</button>
   <button data-s="x">Annuler</button>
+</div></div>
+<div class="sheet poolBox" id="poolBox"><div class="box">
+  <div class="h">Puiser les suggestions dans…</div>
+  <div class="small muted">Plusieurs bacs possibles. Remis à zéro à chaque nouvelle session.</div>
+  <div id="poolList"></div>
+  <button class="air" id="poolOk">Valider</button><button id="poolNo">Annuler</button>
 </div></div>
 <div class="confirm" id="confirm"><div class="box">
   <div class="h" id="cfT"></div><div class="small muted">Le morceau en cours sera remplacé, avec le fondu réglé dans Platine.</div>
@@ -157,6 +178,7 @@ async function start() {
   chan = client.channel('platine-' + cfg.c, {config: {broadcast: {self: false}, presence: {key: 'tel-' + me}}});
   chan.on('broadcast', {event: 'state'}, ({payload}) => { st = payload; stAt = Date.now(); renderNow(); renderFile(); if (tab === 'lib') markLib(); });
   chan.on('broadcast', {event: 'ack'}, ({payload: p}) => { if (p.to !== me) return; const f = pend.get(p.id); if (f) { pend.delete(p.id); if (!p.ok) toast(p.err || 'Refusé'); f(p.ok); } });
+  chan.on('broadcast', {event: 'cover'}, ({payload}) => gotCover(payload));
   chan.on('broadcast', {event: 'libinfo'}, ({payload: p}) => { if (p.v !== libVer) send('getlib', {from: me}); });
   chan.on('broadcast', {event: 'lib'}, ({payload: p}) => {
     if (!libParts || libParts.v !== p.v) libParts = {v: p.v, n: p.n, parts: {}};
@@ -171,7 +193,7 @@ async function start() {
     const was = pcSeen;
     pcSeen = Object.keys(chan.presenceState()).some(k => k.startsWith('pc-'));
     setStat(pcSeen, pcSeen ? 'connecté' : 'Platine fermé sur le PC');
-    if (pcSeen && !was) send('hello', {from: me, v: libVer});
+    if (pcSeen && !was) { asked.clear(); send('hello', {from: me, v: libVer}); setTimeout(() => { watchCovers('#lib'); watchCovers('#file'); watchCovers('#after'); }, 1500); }
     if (!pcSeen) { st = {pcOk: false}; renderNow(); }
   });
   setStat(false, 'connexion…');
@@ -186,7 +208,8 @@ function renderNow() {
   $('#nT').textContent = a ? a.title : '—';
   $('#nA').textContent = a ? a.artist + (a.bpm ? ' · ' + a.bpm.toFixed(1).replace('.', ',') + ' BPM' : '') : (st.pcOk === false ? 'Platine n\'est pas ouvert sur le PC' : '');
   const n = st.next;
-  $('#nNext').innerHTML = n ? `<span class="muted">${n.fromQueue ? 'À suivre' : 'File vide · choix auto'} :</span> ${esc(n.title)} <span class="muted">— ${esc(n.artist)}</span>${n.mixIn != null && st.playing ? ` <span class="muted">· fondu dans ${fmt(n.mixIn - (Date.now() - stAt) / 1000)}</span>` : ''}`
+  setBig(a ? a.id : '');
+  $('#nNext').innerHTML = n ? `${cvHtml(n.id, 'sm')}<span class="muted">${n.fromQueue ? 'À suivre' : 'File vide · choix auto'} :</span> ${esc(n.title)} <span class="muted">— ${esc(n.artist)}</span>${n.mixIn != null && st.playing ? ` <span class="muted">· fondu dans ${fmt(n.mixIn - (Date.now() - stAt) / 1000)}</span>` : ''}`
     : '<span style="color:var(--warn)">File vide</span>';
   $('#bFire').textContent = a ? '🔥' + (a.fire ? ' ×' + a.fire : '') : '🔥';
   $('#bFire').style.cssText = a && a.fired ? 'border-color:#ff7a2f;color:#ffb27a;background:rgba(255,122,47,.18)' : 'opacity:.6';
@@ -200,6 +223,8 @@ function renderNow() {
     $('#rUp').classList.toggle('on', tr.v > 0); $('#rDown').classList.toggle('bad', tr.v < 0);
   }
   document.querySelectorAll('#traj [data-traj]').forEach(b => b.classList.toggle('on', +b.dataset.traj === (st.traj || 0)));
+  if (n) needCover(n.id, 's');
+  renderPoolBtn();
   renderAfter();
 }
 setInterval(() => {
@@ -215,22 +240,24 @@ function stateOf(id) {
   return '';
 }
 function rowHtml(t) {
-  return `<li class="tr ${(st.played || []).includes(t.id) && !(st.onAir && st.onAir.id === t.id) ? 'played' : ''}" data-id="${esc(t.id)}"><div class="m"><b>${esc(t.title)}</b><small>${esc(t.artist)}${t.bpm ? ' · ' + t.bpm.toFixed(0) : ''}${t.e ? ' · ⚡' + t.e : ''}${t.genre ? ' · ' + esc(t.genre) : ''}</small></div><span class="st">${stateOf(t.id)}</span></li>`;
+  return `<li class="tr ${(st.played || []).includes(t.id) && !(st.onAir && st.onAir.id === t.id) ? 'played' : ''}" data-id="${esc(t.id)}">${cvHtml(t.id)}<div class="m"><b>${esc(t.title)}</b><small>${esc(t.artist)}${t.bpm ? ' · ' + t.bpm.toFixed(0) : ''}${t.e ? ' · ⚡' + t.e : ''}${t.genre ? ' · ' + esc(t.genre) : ''}</small></div><span class="st">${stateOf(t.id)}</span></li>`;
 }
 let shown = [];
 function renderLib() {
   const s = norm($('#q').value).trim();
   const list = lib.filter(t => !s || norm(t.title + ' ' + t.artist + ' ' + (t.genre || '')).includes(s));
   shown = list.slice(0, 200);
-  $('#lib').innerHTML = shown.map(rowHtml).join('');
+  $('#lib').innerHTML = shown.map(rowHtml).join(''); watchCovers('#lib');
   $('#libMore').textContent = list.length > 200 ? `${list.length} morceaux : affine la recherche pour voir les autres.` : `${list.length} morceau(x)`;
 }
 function markLib() { document.querySelectorAll('#lib li.tr').forEach(li => { li.querySelector('.st').innerHTML = stateOf(li.dataset.id); }); }
 $('#q').oninput = renderLib;
 function renderFile() {
+  if (typeof fDrag !== 'undefined' && fDrag) return;
   const qu = st.queue || [];
-  $('#file').innerHTML = qu.length ? qu.map((id, i) => { const t = byId.get(id) || {title: id, artist: ''}; return `<li class="tr" data-id="${esc(id)}" data-i="${i}"><div class="m"><b>${i + 1}. ${esc(t.title)}</b><small>${esc(t.artist)}${t.bpm ? ' · ' + t.bpm.toFixed(0) : ''}</small></div><button data-q="up">↑</button><button data-q="down">↓</button><button data-q="del">✕</button></li>`; }).join('')
+  $('#file').innerHTML = qu.length ? qu.map((id, i) => { const t = byId.get(id) || {title: id, artist: ''}; return `<li class="tr" data-id="${esc(id)}" data-i="${i}">${cvHtml(id)}<div class="m"><b>${i + 1}. ${esc(t.title)}</b><small>${esc(t.artist)}${t.bpm ? ' · ' + t.bpm.toFixed(0) : ''}</small></div><button data-q="up">↑</button><button data-q="down">↓</button><button data-q="del">✕</button></li>`; }).join('')
     : '<li class="muted" style="padding:16px 4px">File vide. Ajoute des morceaux depuis la bibliothèque.</li>';
+  watchCovers('#file');
 }
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
   tab = b.dataset.tab; document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
@@ -245,6 +272,99 @@ $('#file').onclick = async e => {
   if (b) { await cmd({type: 'qmove', i: +li.dataset.i, dir: b.dataset.q === 'up' ? -1 : 1}); return; }
 };
 $('#after').onclick = e => { const li = e.target.closest('li.tr'); if (!li || swiped()) return; sel = byId.get(li.dataset.id); if (!sel) return; $('#sT').textContent = sel.title + ' — ' + sel.artist; $('#sheet').classList.add('on'); };
+/* ---------- v26 : pochettes et source des suggestions ---------- */
+const covers = new Map();
+(function () { try { const o = JSON.parse(LS.get('cv') || '{}'); Object.entries(o).forEach(([k, v]) => covers.set(k, v)); } catch (e) {} })();
+let cvSaveT = null;
+function saveCovers() {
+  clearTimeout(cvSaveT);
+  cvSaveT = setTimeout(() => { const o = {}; [...covers].filter(([k]) => k.endsWith('|s')).slice(-500).forEach(([k, v]) => o[k] = v); try { LS.set('cv', JSON.stringify(o)); } catch (e) { try { LS.set('cv', '{}'); } catch (e2) {} } }, 1500);
+}
+const cvStyle = d => d ? `background-image:url('${d}')` : '';
+function cvHtml(id, cls) { const d = covers.get(id + '|s'); return `<div class="cv${cls ? ' ' + cls : ''}" data-cv="${esc(id)}" style="${cvStyle(d)}"></div>`; }
+const wantQ = {s: new Set(), l: new Set()}, asked = new Set();
+let wantT = null;
+function needCover(id, size) {
+  const k = id + '|' + size;
+  if (covers.has(k) || asked.has(k) || !pcSeen) return;
+  asked.add(k); wantQ[size].add(id);
+  clearTimeout(wantT); wantT = setTimeout(flushWant, 200);
+}
+function flushWant() {
+  for (const size of ['l', 's']) { const ids = [...wantQ[size]]; wantQ[size].clear(); for (let i = 0; i < ids.length; i += 40) send('covers', {from: me, size, ids: ids.slice(i, i + 40)}); }
+}
+let bigId = '';
+function setBig(id) {
+  const el = $('#nCv');
+  if (!id) { bigId = ''; el.style.backgroundImage = ''; return; }
+  const d = covers.get(id + '|l');
+  if (d !== undefined) { el.style.backgroundImage = d ? `url('${d}')` : ''; bigId = id; return; }
+  if (bigId !== id) { el.style.backgroundImage = covers.get(id + '|s') ? `url('${covers.get(id + '|s')}')` : ''; bigId = id; }
+  needCover(id, 'l');
+}
+const cvObs = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { cvObs.unobserve(e.target); needCover(e.target.dataset.cv, 's'); } }), {rootMargin: '200px'}) : null;
+function watchCovers(sel) {
+  document.querySelectorAll(sel + ' .cv[data-cv]').forEach(el => { if (covers.has(el.dataset.cv + '|s')) return; if (cvObs) cvObs.observe(el); else needCover(el.dataset.cv, 's'); });
+}
+function gotCover(p) {
+  covers.set(p.id + '|' + p.size, p.d || '');
+  if (p.size === 's') { document.querySelectorAll(`.cv[data-cv="${CSS.escape(p.id)}"]`).forEach(el => el.style.cssText = cvStyle(p.d)); saveCovers(); }
+  if (st.onAir && st.onAir.id === p.id) { bigId = ''; setBig(p.id); }
+}
+function renderPoolBtn() {
+  const P = st.pool; if (!P) return;
+  const names = [];
+  P.fams.forEach(f => f.items.forEach(c => { if (P.sel.includes(c.id)) names.push(c.name); }));
+  $('#poolBtn').textContent = 'Puiser dans : ' + (names.length ? names.join(' + ') : 'toute la bibliothèque') + ' ▾';
+  $('#poolBtn').classList.toggle('on', names.length > 0);
+}
+$('#poolBtn').onclick = () => {
+  const P = st.pool; if (!P) return toast('Liste des bacs pas encore reçue');
+  $('#poolList').innerHTML = `<label><input type="checkbox" id="poolAll" ${P.sel.length ? '' : 'checked'}> Toute la bibliothèque</label>` +
+    P.fams.map(f => `<div class="fh">${esc(f.n)}</div>` + f.items.map(c => `<label><input type="checkbox" data-pool="${esc(c.id)}" ${P.sel.includes(c.id) ? 'checked' : ''}><span class="dot" style="background:${esc(c.color || '#888')}"></span>${esc(c.name)}</label>`).join('')).join('');
+  $('#poolBox').classList.add('on');
+};
+$('#poolList').onchange = e => {
+  if (e.target.id === 'poolAll') { if (e.target.checked) document.querySelectorAll('#poolList [data-pool]').forEach(x => x.checked = false); }
+  else $('#poolAll').checked = !document.querySelector('#poolList [data-pool]:checked');
+};
+$('#poolOk').onclick = async () => {
+  const ids = [...document.querySelectorAll('#poolList [data-pool]:checked')].map(x => x.dataset.pool);
+  $('#poolBox').classList.remove('on');
+  if (await cmd({type: 'pool', ids})) toast(ids.length ? 'Source des suggestions changée' : 'Suggestions sur toute la bibliothèque');
+};
+$('#poolNo').onclick = () => $('#poolBox').classList.remove('on');
+$('#poolBox').addEventListener('click', e => { if (e.target.id === 'poolBox') $('#poolBox').classList.remove('on'); });
+// Appui long sur un morceau de la file, puis glisser vers le haut ou le bas pour le déplacer
+let fDrag = null, fPress = null;
+$('#file').addEventListener('touchstart', e => {
+  const li = e.target.closest('li.tr'); if (!li || e.target.closest('button') || e.touches.length > 1) return;
+  const y0 = e.touches[0].clientY, x0 = e.touches[0].clientX;
+  clearTimeout(fPress && fPress.t);
+  fPress = {li, x0, y0, t: setTimeout(() => {
+    if (swipe && swipe.dir) return;
+    swipe = null; fDrag = {li, i: +li.dataset.i, y: y0};
+    li.classList.add('qlift'); navigator.vibrate && navigator.vibrate(25);
+  }, 380)};
+}, {passive: true});
+$('#file').addEventListener('touchmove', e => {
+  const tch = e.touches[0];
+  if (fPress && !fDrag && (Math.abs(tch.clientY - fPress.y0) > 8 || Math.abs(tch.clientX - fPress.x0) > 8)) clearTimeout(fPress.t);
+  if (!fDrag) return;
+  e.preventDefault();
+  const over = document.elementFromPoint(tch.clientX, tch.clientY), tgt = over && over.closest('#file li.tr');
+  if (tgt && tgt !== fDrag.li) { const r = tgt.getBoundingClientRect(); $('#file').insertBefore(fDrag.li, tch.clientY < r.top + r.height / 2 ? tgt : tgt.nextSibling); }
+}, {passive: false});
+const fEnd = async () => {
+  if (fPress) clearTimeout(fPress.t);
+  if (!fDrag) return;
+  const d = fDrag; fDrag = null; swipeEnd = Date.now();
+  d.li.classList.remove('qlift');
+  const j = [...document.querySelectorAll('#file li.tr')].indexOf(d.li);
+  if (j >= 0 && j !== d.i) { if (await cmd({type: 'qmv', i: d.i, j})) toast('File réordonnée'); }
+  renderFile();
+};
+$('#file').addEventListener('touchend', fEnd); $('#file').addEventListener('touchcancel', fEnd);
 /* ---------- v25 : volume, fondu, transitions, onglet Après, gestes ---------- */
 let volDrag = false, volSent = 0, volT = null, fadeSent = 0, fadeLoc = 0, afterKey = '';
 $('#vol').addEventListener('input', e => {
@@ -262,8 +382,9 @@ function renderAfter() {
   const S = st.sugg, key = JSON.stringify(S) + (st.queue || []).join();
   if (key === afterKey || swipe) return; afterKey = key;
   $('#afterRef').textContent = S ? `Après « ${S.ref} »` : '';
-  $('#after').innerHTML = S && S.items.length ? S.items.map(x => { const t = byId.get(x.id); if (!t) return ''; return (x.h ? `<li class="sh">${esc(x.h)}</li>` : '') + `<li class="tr" data-id="${esc(t.id)}"><div class="m"><b>${esc(t.title)}</b><small>${esc(t.artist)}${t.bpm ? ' · ' + t.bpm.toFixed(0) : ''}${t.e ? ' · ⚡' + t.e : ''}${t.genre ? ' · ' + esc(t.genre) : ''}</small>${x.why ? `<span class="why">${esc(x.why)}</span>` : ''}</div></li>`; }).join('')
+  $('#after').innerHTML = S && S.items.length ? S.items.map(x => { const t = byId.get(x.id); if (!t) return ''; return (x.h ? `<li class="sh">${esc(x.h)}</li>` : '') + `<li class="tr" data-id="${esc(t.id)}">${cvHtml(t.id)}<div class="m"><b>${esc(t.title)}</b><small>${esc(t.artist)}${t.bpm ? ' · ' + t.bpm.toFixed(0) : ''}${t.e ? ' · ⚡' + t.e : ''}${t.genre ? ' · ' + esc(t.genre) : ''}</small>${x.why ? `<span class="why">${esc(x.why)}</span>` : ''}</div></li>`; }).join('')
     : `<li class="muted" style="padding:16px 4px">${S ? 'Aucune suggestion avec les réglages actuels.' : 'Les suggestions apparaissent quand un morceau est sur la platine ou dans la file.'}</li>`;
+  watchCovers('#after');
 }
 async function qDel(li) {
   const i = +li.dataset.i, id = li.dataset.id, t = byId.get(id);
@@ -289,7 +410,7 @@ const SW = {
     swipe = {li, k, x0: e.touches[0].clientX, y0: e.touches[0].clientY, dx: 0, dir: null};
   }, {passive: true});
   ul.addEventListener('touchmove', e => {
-    if (!swipe || swipe.k !== k) return;
+    if (!swipe || swipe.k !== k || fDrag) return;
     const dx = e.touches[0].clientX - swipe.x0, dy = e.touches[0].clientY - swipe.y0;
     if (!swipe.dir) { if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return; swipe.dir = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v'; }
     if (swipe.dir !== 'h') return;
