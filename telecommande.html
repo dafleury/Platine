@@ -78,6 +78,7 @@ li.tr .why{display:block;color:var(--mut);font-size:11px;white-space:nowrap;over
 .poolBox label input{width:20px;height:20px}
 .poolBox .fh{padding:12px 2px 4px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
 .qlift{position:relative;z-index:5;background:var(--panel2)!important;box-shadow:0 6px 18px rgba(0,0,0,.5);transform:scale(1.02)}
+#binAnd.on,#binOr.on{border-color:var(--cue);color:var(--cue);background:rgba(78,163,255,.12)}
 .poolBox .dot{width:10px;height:10px;border-radius:50%;display:inline-block}
 </style>
 </head>
@@ -105,7 +106,7 @@ li.tr .why{display:block;color:var(--mut);font-size:11px;white-space:nowrap;over
     <div class="trans" id="trans"><div class="small muted">DERNIER ENCHAÎNEMENT</div><div id="trT" style="margin:3px 0 6px"></div><div class="row"><button id="rUp">👍 Bonne</button><button id="rDown">👎 Ratée</button></div></div>
   </div>
   <div class="tabs"><button data-tab="lib" class="on">Bibliothèque</button><button data-tab="file">File <span id="qN"></span></button><button data-tab="after">Après</button></div>
-  <div id="vLib"><div class="hint">Glisse un morceau : → en fin de file · ← en premier dans la file</div><div class="search"><input id="q" type="search" placeholder="Rechercher titre, artiste, genre…"></div><ul id="lib"></ul><div class="small muted" id="libMore" style="padding:10px 16px"></div></div>
+  <div id="vLib"><div class="hint">Glisse un morceau : → en fin de file · ← en premier dans la file</div><button class="poolBtn" id="binBtn">Bac : tous les morceaux ▾</button><div class="search"><input id="q" type="search" placeholder="Rechercher titre, artiste, genre…"></div><ul id="lib"></ul><div class="small muted" id="libMore" style="padding:10px 16px"></div></div>
   <div id="vFile" style="display:none"><div class="hint">Glisse vers la droite pour retirer · appui long puis glisse pour déplacer</div><ul id="file"></ul></div>
   <div id="vAfter" style="display:none">
     <div class="traj" id="traj"><button data-traj="-1">↘ Redescendre</button><button data-traj="0">→ Maintenir</button><button data-traj="1">↗ Monter</button></div>
@@ -120,6 +121,12 @@ li.tr .why{display:block;color:var(--mut);font-size:11px;white-space:nowrap;over
   <button data-s="end">＋ Ajouter en fin de file</button>
   <button class="air" data-s="air">▶ Lancer maintenant sur la platine…</button>
   <button data-s="x">Annuler</button>
+</div></div>
+<div class="sheet poolBox" id="binBox"><div class="box">
+  <div class="h">Afficher les morceaux de…</div>
+  <div class="row" style="margin:6px 0 2px;gap:6px"><button id="binAnd" style="flex:1">Croiser<br><small class="muted">dans tous les bacs cochés</small></button><button id="binOr" style="flex:1">Cumuler<br><small class="muted">dans au moins un bac</small></button></div>
+  <div id="binList"></div>
+  <button class="air" id="binOk">Valider</button><button id="binNo">Annuler</button>
 </div></div>
 <div class="sheet poolBox" id="poolBox"><div class="box">
   <div class="h">Puiser les suggestions dans…</div>
@@ -179,13 +186,14 @@ async function start() {
   chan.on('broadcast', {event: 'state'}, ({payload}) => { st = payload; stAt = Date.now(); renderNow(); renderFile(); if (tab === 'lib') markLib(); });
   chan.on('broadcast', {event: 'ack'}, ({payload: p}) => { if (p.to !== me) return; const f = pend.get(p.id); if (f) { pend.delete(p.id); if (!p.ok) toast(p.err || 'Refusé'); f(p.ok); } });
   chan.on('broadcast', {event: 'cover'}, ({payload}) => gotCover(payload));
+  chan.on('broadcast', {event: 'crate'}, ({payload: p}) => { if (p.to !== me) return; crateSets.set(p.id, new Set(p.ids)); crateAsked.delete(p.id); if (binSel.includes(p.id)) renderLib(); });
   chan.on('broadcast', {event: 'libinfo'}, ({payload: p}) => { if (p.v !== libVer) send('getlib', {from: me}); });
   chan.on('broadcast', {event: 'lib'}, ({payload: p}) => {
     if (!libParts || libParts.v !== p.v) libParts = {v: p.v, n: p.n, parts: {}};
     libParts.parts[p.i] = p.items;
     if (Object.keys(libParts.parts).length === p.n) {
       lib = [].concat(...Array.from({length: p.n}, (_, i) => libParts.parts[i])); libVer = p.v; libParts = null;
-      byId = new Map(lib.map(t => [t.id, t])); renderLib(); renderFile();
+      byId = new Map(lib.map(t => [t.id, t])); crateSets.clear(); crateAsked.clear(); renderLib(); renderFile();
       try { LS.set('lib', JSON.stringify({v: libVer, items: lib})); } catch (e) {}
     }
   });
@@ -193,7 +201,7 @@ async function start() {
     const was = pcSeen;
     pcSeen = Object.keys(chan.presenceState()).some(k => k.startsWith('pc-'));
     setStat(pcSeen, pcSeen ? 'connecté' : 'Platine fermé sur le PC');
-    if (pcSeen && !was) { asked.clear(); send('hello', {from: me, v: libVer}); setTimeout(() => { watchCovers('#lib'); watchCovers('#file'); watchCovers('#after'); }, 1500); }
+    if (pcSeen && !was) { asked.clear(); crateSets.clear(); crateAsked.clear(); if (binSel.length) renderLib(); send('hello', {from: me, v: libVer}); setTimeout(() => { watchCovers('#lib'); watchCovers('#file'); watchCovers('#after'); }, 1500); }
     if (!pcSeen) { st = {pcOk: false}; renderNow(); }
   });
   setStat(false, 'connexion…');
@@ -224,7 +232,7 @@ function renderNow() {
   }
   document.querySelectorAll('#traj [data-traj]').forEach(b => b.classList.toggle('on', +b.dataset.traj === (st.traj || 0)));
   if (n) needCover(n.id, 's');
-  renderPoolBtn();
+  renderPoolBtn(); renderBinBtn();
   renderAfter();
 }
 setInterval(() => {
@@ -243,13 +251,54 @@ function rowHtml(t) {
   return `<li class="tr ${(st.played || []).includes(t.id) && !(st.onAir && st.onAir.id === t.id) ? 'played' : ''}" data-id="${esc(t.id)}">${cvHtml(t.id)}<div class="m"><b>${esc(t.title)}</b><small>${esc(t.artist)}${t.bpm ? ' · ' + t.bpm.toFixed(0) : ''}${t.e ? ' · ⚡' + t.e : ''}${t.genre ? ' · ' + esc(t.genre) : ''}</small></div><span class="st">${stateOf(t.id)}</span></li>`;
 }
 let shown = [];
+// v27 : filtre par bacs (croiser = dans tous les bacs cochés, cumuler = dans au moins un)
+let binSel = [], binMode = 'and', binDraft = null;
+try { const b = JSON.parse(LS.get('bins') || '{}'); binSel = b.sel || []; binMode = b.mode === 'or' ? 'or' : 'and'; } catch (e) {}
+const crateSets = new Map(), crateAsked = new Set();
+function binNames() { const P = st.pool, n = []; if (P) P.fams.forEach(f => f.items.forEach(c => { if (binSel.includes(c.id)) n.push(c.name); })); return n; }
+function binFilter() {
+  if (!binSel.length) return null;
+  const miss = binSel.filter(id => !crateSets.has(id));
+  if (miss.length) { miss.forEach(id => { if (!crateAsked.has(id) && pcSeen) { crateAsked.add(id); send('getcrate', {from: me, id}); } }); return 'wait'; }
+  const sets = binSel.map(id => crateSets.get(id));
+  return binMode === 'or' ? (id => sets.some(S => S.has(id))) : (id => sets.every(S => S.has(id)));
+}
+function renderBinBtn() {
+  const n = binNames();
+  $('#binBtn').textContent = 'Bac : ' + (binSel.length ? (n.length ? n.join(binMode === 'or' ? ' ou ' : ' et ') : binSel.length + ' bac(s)') : 'tous les morceaux') + ' ▾';
+  $('#binBtn').classList.toggle('on', binSel.length > 0);
+}
 function renderLib() {
-  const s = norm($('#q').value).trim();
-  const list = lib.filter(t => !s || norm(t.title + ' ' + t.artist + ' ' + (t.genre || '')).includes(s));
+  const s = norm($('#q').value).trim(), bf = binFilter();
+  renderBinBtn();
+  if (bf === 'wait') { $('#lib').innerHTML = '<li class="muted" style="padding:16px 4px">Chargement du bac…</li>'; $('#libMore').textContent = ''; return; }
+  const list = lib.filter(t => (!bf || bf(t.id)) && (!s || norm(t.title + ' ' + t.artist + ' ' + (t.genre || '')).includes(s)));
   shown = list.slice(0, 200);
   $('#lib').innerHTML = shown.map(rowHtml).join(''); watchCovers('#lib');
-  $('#libMore').textContent = list.length > 200 ? `${list.length} morceaux : affine la recherche pour voir les autres.` : `${list.length} morceau(x)`;
+  $('#libMore').textContent = (list.length > 200 ? `${list.length} morceaux : affine la recherche pour voir les autres.` : `${list.length} morceau(x)`) + (binSel.length ? ' dans ' + (binSel.length > 1 ? (binMode === 'or' ? 'au moins un des bacs choisis' : 'tous les bacs choisis') : 'ce bac') : '');
 }
+$('#binBtn').onclick = () => {
+  const P = st.pool; if (!P) return toast('Liste des bacs pas encore reçue');
+  binDraft = {sel: binSel.slice(), mode: binMode};
+  $('#binList').innerHTML = `<label><input type="checkbox" id="binAll" ${binSel.length ? '' : 'checked'}> Tous les morceaux</label>` +
+    P.fams.map(f => `<div class="fh">${esc(f.n)}</div>` + f.items.map(c => `<label><input type="checkbox" data-bin="${esc(c.id)}" ${binSel.includes(c.id) ? 'checked' : ''}><span class="dot" style="background:${esc(c.color || '#888')}"></span>${esc(c.name)}</label>`).join('')).join('');
+  $('#binAnd').classList.toggle('on', binMode === 'and'); $('#binOr').classList.toggle('on', binMode === 'or');
+  $('#binBox').classList.add('on');
+};
+$('#binList').onchange = e => {
+  if (e.target.id === 'binAll') { if (e.target.checked) document.querySelectorAll('#binList [data-bin]').forEach(x => x.checked = false); }
+  else $('#binAll').checked = !document.querySelector('#binList [data-bin]:checked');
+};
+$('#binAnd').onclick = () => { binDraft.mode = 'and'; $('#binAnd').classList.add('on'); $('#binOr').classList.remove('on'); };
+$('#binOr').onclick = () => { binDraft.mode = 'or'; $('#binOr').classList.add('on'); $('#binAnd').classList.remove('on'); };
+$('#binOk').onclick = () => {
+  binSel = [...document.querySelectorAll('#binList [data-bin]:checked')].map(x => x.dataset.bin); binMode = binDraft.mode;
+  LS.set('bins', JSON.stringify({sel: binSel, mode: binMode}));
+  binSel.forEach(id => { crateSets.delete(id); crateAsked.delete(id); });
+  $('#binBox').classList.remove('on'); $('#lib').scrollTop = 0; renderLib();
+};
+$('#binNo').onclick = () => $('#binBox').classList.remove('on');
+$('#binBox').addEventListener('click', e => { if (e.target.id === 'binBox') $('#binBox').classList.remove('on'); });
 function markLib() { document.querySelectorAll('#lib li.tr').forEach(li => { li.querySelector('.st').innerHTML = stateOf(li.dataset.id); }); }
 $('#q').oninput = renderLib;
 function renderFile() {
