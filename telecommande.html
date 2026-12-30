@@ -237,6 +237,8 @@ const I = {
   tdown: sv('<path d="M6 6l12 12M18 10v8h-8"/>', {s: 16, w: 2.2}), tflat: sv('<path d="M4 12h16M14 6l6 6-6 6"/>', {s: 16, w: 2.2}), tup: sv('<path d="M6 18L18 6M10 6h8v8"/>', {s: 16, w: 2.2}),
   x: sv('<path d="M6 6l12 12M18 6L6 18"/>', {s: 18, w: 2.4}), chev: sv('<path d="M6 9l6 6 6-6"/>', {s: 14, w: 2.4}),
   heart: sv('<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>', {f: 1}),
+  vary: sv('<path d="M4 7h4l8 10h4M4 17h4l2.5-3M14 10l2-3h4M17 4l3 3-3 3M17 14l3 3-3 3"/>', {s: 16, w: 2}),
+  clock: sv('<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>', {s: 16, w: 2.2}),
   eq: sv('<rect x="4" y="10" width="3" height="10"/><rect x="10.5" y="5" width="3" height="15"/><rect x="17" y="8" width="3" height="12"/>', {f: 1, s: 20})
 };
 $$('[data-ico]').forEach(e => e.innerHTML = I[e.dataset.ico]);
@@ -499,8 +501,14 @@ $('#file').addEventListener('touchend', fEnd); $('#file').addEventListener('touc
 /* ---------- Après : orientation, source, suggestions ---------- */
 let afterKey = '';
 function renderAfter() {
-  const S = st.sugg;
+  const S = st.sugg, home = st.mode === 'maison';
+  if ($('#traj').dataset.home !== String(home)) {
+    $('#traj').dataset.home = String(home);
+    $('#traj').innerHTML = home ? `<button data-ht="love">${I.heart}Coups de cœur</button><button data-ht="vary">${I.vary}Varier</button><button data-ht="redisc">${I.clock}Redécouvrir</button>`
+      : `<button data-traj="-1">${I.tdown}Redescendre</button><button data-traj="0">${I.tflat}Maintenir</button><button data-traj="1">${I.tup}Monter</button>`;
+  }
   $$('#traj [data-traj]').forEach(b => b.classList.toggle('on', +b.dataset.traj === (st.traj || 0)));
+  $$('#traj [data-ht]').forEach(b => b.classList.toggle('on', b.dataset.ht === (st.htraj || 'love')));
   const P = st.pool, names = [];
   if (P) P.fams.forEach(f => f.items.forEach(c => { if (P.sel.includes(c.id)) names.push(c.name); }));
   $('#poolBtn').innerHTML = 'Puiser dans : ' + esc(names.length ? names.join(' + ') : 'toute la bibliothèque') + ' ' + I.chev;
@@ -513,7 +521,7 @@ function renderAfter() {
     : `<li class="note">${S ? 'Aucune suggestion avec les réglages actuels.' : 'Les suggestions apparaissent quand un morceau est sur la platine ou dans la file.'}</li>`;
   watchCovers($('#after'));
 }
-$('#traj').onclick = async e => { const b = e.target.closest('[data-traj]'); if (!b) return; $$('#traj [data-traj]').forEach(x => x.classList.toggle('on', x === b)); await cmd({type: 'traj', v: +b.dataset.traj}); };
+$('#traj').onclick = async e => { const h = e.target.closest('[data-ht]'); if (h) { $$('#traj [data-ht]').forEach(x => x.classList.toggle('on', x === h)); await cmd({type: 'htraj', v: h.dataset.ht}); return; } const b = e.target.closest('[data-traj]'); if (!b) return; $$('#traj [data-traj]').forEach(x => x.classList.toggle('on', x === b)); await cmd({type: 'traj', v: +b.dataset.traj}); };
 $('#poolBtn').onclick = () => {
   const P = st.pool; if (!P) return toast('Liste des bacs pas encore reçue');
   $('#poolList').innerHTML = `<label><input type="checkbox" id="poolAll" ${P.sel.length ? '' : 'checked'}> Toute la bibliothèque</label>` +
