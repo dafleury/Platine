@@ -6897,8 +6897,14 @@ $('#importInput').addEventListener('change', async e => {
       sessions.sort((a, b) => new Date(b.start) - new Date(a.start)); saveSessions();
     }
     if (Array.isArray(data.playlists)) {
-      for (const pl of data.playlists) { const i = playlists.findIndex(x => x.id === pl.id); if (i >= 0) playlists[i] = pl; else playlists.push(pl); }
-      matchAllPlaylists();
+      // v33 : l'ensemble des morceaux trouvés n'est pas dans le fichier exporté : on le reconstruit, puis on enregistre
+      for (const pl of data.playlists) {
+        if (!pl || !Array.isArray(pl.rows)) continue;
+        pl.rows.forEach(r => { if (!Array.isArray(r.reject)) r.reject = []; });
+        pl._set = new Set(pl.rows.filter(r => r.st === 'ok' && r.id).map(r => r.id));
+        const i = playlists.findIndex(x => x.id === pl.id); if (i >= 0) playlists[i] = pl; else playlists.push(pl);
+      }
+      savePlaylists(); matchAllPlaylists();
     }
     for (const t of tracks) { const m = meta[t.id]; if (m) applyMeta(t, m); }
     renderAll(); renderFiche();
