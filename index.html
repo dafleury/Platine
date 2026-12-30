@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Platine v33 — lecteur avec préécoute</title>
+<title>Platine v34 — lecteur avec préécoute</title>
 <style>
 :root{--bg:#121418;--panel:#1c2027;--panel2:#252b34;--line:#2f3642;--txt:#e7eaee;--mut:#8a93a0;--air:#3ecf8e;--cue:#e8e2d4;--trkA:#3ecf8e;--trkB:#4ea3ff;--warn:#ffb84d;--bad:#ff6b6b}
 *{box-sizing:border-box}
@@ -3048,8 +3048,8 @@ function playedSong(t) {
   if (n !== playedKeysN) { playedKeysN = n; const ids = home ? [...played, ...homePlayed.ids] : [...played]; playedKeys = new Set(ids.map(id => songKey(byId.get(id))).filter(k => k && !k.endsWith('|'))); }
   return played.has(t.id) || (home && homePlayed.ids.includes(t.id)) || playedKeys.has(songKey(t));
 }
-const SP = {ctrl: null, api: null, apiP: null, playing: false, uri: '', next: null, err: ''};   // v32 : cadre Spotify
-const PLATINE_VERSION = 33, PLATINE_DATE = '30/12/2026';
+const SP = {halt: null, ctrl: null, api: null, apiP: null, playing: false, uri: '', next: null, err: ''};   // v32 : cadre Spotify
+const PLATINE_VERSION = 34, PLATINE_DATE = '30/12/2026';
 const played = new Set();
 // v20 : clore une session remet à zéro les « déjà joués » (le morceau sur la platine reste marqué)
 function resetPlayed() {
@@ -4525,6 +4525,9 @@ const nextId = () => queue[0] || autoNextId();
 async function goOnAir(id) {
   const t = byId.get(id);
   if (!t) { advancing = false; return; }
+  // v34 : « Puis Spotify » : aucun enchaînement automatique ne doit passer, quel que soit le chemin
+  if ((SP.next || SP.halt) && advancing) { advancing = false; finishFade(); mainEls.forEach(el => { if (!el.paused) el.pause(); }); if (SP.next) spHandoff(); renderDecks(); return; }
+  SP.halt = null;   // lancement à la main : la suite reprend normalement
   lxRelease();   // une boucle en cours rend la main au lecteur avant l'enchaînement
   const prevId = onAir, prevEl = onAir ? mainEls[active] : null;
   const wasPlaying = prevEl && !prevEl.paused;
@@ -4557,6 +4560,7 @@ async function goOnAir(id) {
 mainEls.forEach((el, i) => {
   el.addEventListener('timeupdate', () => {
     if (i !== active || advancing || !onAir || el.paused) return;
+    if (SP.halt) return;
     if (SP.next) { const te = trackEnd(byId.get(onAir), el); if (isFinite(el.duration) && te < el.duration - 1 && el.currentTime >= te - 0.6) { fadeOutPause(el, 0.6); spHandoff(); } return; }
     if (!prefs.auto) return;
     const nid = nextId(); if (!nid) return;
@@ -4565,7 +4569,7 @@ mainEls.forEach((el, i) => {
   });
   el.addEventListener('ended', () => {
     if (i !== active) return;
-    if (SP.next) { spHandoff(); renderDecks(); return; }
+    if (SP.next || SP.halt) { if (SP.next) spHandoff(); renderDecks(); return; }
     const nid = nextId();
     if (prefs.auto && nid && !advancing) { advancing = true; goOnAir(nid); }
     else renderDecks();
@@ -4598,7 +4602,7 @@ const airPlayAction = () => {
     else setStatus('Sélectionne un morceau dans la bibliothèque, ou ajoute-en un à la file.');
     return;
   }
-  if (el.paused) { onResume(); el.volume = 0; el.play().then(() => crossfade(null, el, 1)); } else fadeOutPause(el, 0.8);
+  if (el.paused) { SP.halt = null; onResume(); el.volume = 0; el.play().then(() => crossfade(null, el, 1)); } else fadeOutPause(el, 0.8);
   renderDecks();
 };
 holdAction($('#airPlay'), airPlayAction);
@@ -4781,6 +4785,7 @@ async function soundGuard(el) {
 }
 function soundWatch() {
   const el = mainEls[active];
+  if (SP.next && onAir && !el.paused && isFinite(el.duration) && el.currentTime >= Math.min(el.duration, trackEnd(byId.get(onAir), el)) - 0.8) { fadeOutPause(el, 0.6); spHandoff(); renderDecks(); return; }
   if (!onAir || el.paused) return;
   if (DX.srcs && (LX.ctx.state !== 'running' || LX.out.paused || (DX.on && DX.out2.paused))) dxWake();
   if (prefs.keepAlive && keepEls.some(a => a.paused)) keepEls.forEach(a => a.play().catch(() => {}));
@@ -4807,10 +4812,13 @@ function tick() {
   const fromQueue = !!queue.length, nid = nextId(), nx = byId.get(nid);
   const alert = playing && !fromQueue && (trackEnd(t, el) - c) < prefs.alertSecs;
   let html;
-  if (nx) {
+  if (SP.next) {
+    const left = onAir ? Math.max(0, trackEnd(t, el) - c) : 0;
+    html = `<div class="nb1"><span class="lab">Puis Spotify</span><span>${playing ? `arrêt dans <b>${fmt(left)}</b>` : 'en attente'}</span></div>` +
+      `<div class="nb2"><div class="thumb" style="background:#1db954;display:grid;place-items:center;color:#000;font-weight:700">♫</div><div class="qt">${esc(SP.next.label)}<small>Platine s'arrêtera, Spotify ne se lancera pas tout seul</small></div></div>`;
+  } else if (nx) {
     let when = '';
-    if (playing && SP.next) when = `puis Spotify : <b>${esc(SP.next.label)}</b>`;
-    else if (playing && prefs.auto) { const sx = mixStart(t, el) - c; when = effFade() ? (sx > 0 ? `fondu dans <b>${fmt(sx)}</b>` : 'fondu en cours') : (sx > 0 ? `enchaînement sec dans <b>${fmt(sx)}</b>` : 'enchaînement'); }
+    if (playing && prefs.auto) { const sx = mixStart(t, el) - c; when = effFade() ? (sx > 0 ? `fondu dans <b>${fmt(sx)}</b>` : 'fondu en cours') : (sx > 0 ? `enchaînement sec dans <b>${fmt(sx)}</b>` : 'enchaînement'); }
     else if (onAir && !prefs.auto) when = 'enchaînement auto désactivé';
     else if (!onAir) when = 'appuie sur Lecture';
     const lab = fromQueue ? 'À suivre' : (autoPick.src === 'suggestion' ? 'File vide · suggestion auto' : 'File vide · ' + esc(autoPick.src));
@@ -5665,7 +5673,7 @@ function renderSpNext() {
 }
 function spHandoff() {
   const n = SP.next; if (!n) return;
-  SP.next = null; renderSpNext();
+  SP.next = null; SP.halt = onAir || true;   // plus aucun enchaînement automatique tant qu'on ne relance pas à la main renderSpNext();
   if (n.uri) { spShow(n.uri); setStatus(`Fin du morceau : « ${n.label} » est prêt dans le cadre Spotify. Appuie sur lecture quand tu veux.`); }
   else {
     if (!leaves(tree).includes('spotify')) openPanel('spotify');
@@ -5676,7 +5684,6 @@ function spHandoff() {
   renderAll();
 }
 $('#spNextBtn').onclick = () => {
-  if (SP.next) return spCancelNext();
   const miss = playlists.flatMap(pl => pl.rows.filter(r => r.st === 'miss').map(r => ({r, pl}))).slice(0, 200);
   $('#mTitle').textContent = 'Puis Spotify…';
   $('#mBody').innerHTML = `<p>À la fin du morceau en cours, Platine s'arrête et affiche ce titre dans le cadre Spotify, <b>sans le lancer</b> : c'est toi qui appuies sur lecture.</p>
