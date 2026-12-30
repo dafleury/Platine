@@ -5391,7 +5391,10 @@ function removeLeaf(n, id) {
   if (!n) return null;
   if (n.p) return n.p === id ? null : n;
   const c = [], sz = [];
-  n.c.forEach((x, i) => { const r = removeLeaf(x, id); if (r) { c.push(r); sz.push(n.s[i]); } });
+  let freed = 0, gone = -1;
+  n.c.forEach((x, i) => { const r = removeLeaf(x, id); if (r) { c.push(r); sz.push(n.s[i]); } else { freed = n.s[i] || 0; gone = c.length; } });
+  // v34 : la place libérée revient au voisin immédiat, pas à tous les cadres de la ligne
+  if (gone >= 0 && sz.length) { const k = Math.min(gone, sz.length - 1); sz[k] = (sz[k] || 0) + freed; }
   return {t: n.t, c, s: sz};
 }
 function insertAt(n, target, src, zone) {
@@ -5445,15 +5448,22 @@ function neighborOf(n, id) {
   for (const x of n.c) { const r = neighborOf(x, id); if (r) return r; }
   return null;
 }
+const treeSizeSig = n => !n ? '' : n.p ? n.p : n.t + '(' + n.c.map((x, i) => treeSizeSig(x) + ':' + Math.round(n.s[i] || 0)).join(',') + ')';
 const treeSig = n => !n ? '' : n.p ? n.p : n.t + '(' + n.c.map(treeSig).join(',') + ')';
 function keepLeaves(n, keep) { if (!n) return null; if (n.p) return keep.has(n.p) ? n : null; const c = [], sz = []; n.c.forEach((x, i) => { const r = keepLeaves(x, keep); if (r) { c.push(r); sz.push(n.s[i]); } }); return {t: n.t, c, s: sz}; }
 function closePanel(id) {
   prefs.closedSnaps = prefs.closedSnaps || {};
   prefs.closedSnaps[id] = {tree: clone(tree), nb: neighborOf(tree, id)};
-  tree = normalize(removeLeaf(tree, id)); renderMosaic(); persistLayout();
+  // v34 : si rien n'a bougé depuis l'ouverture de ce cadre, on remet exactement la disposition d'avant
+  const os = prefs.openSnaps && prefs.openSnaps[id];
+  if (os && os.after === treeSizeSig(tree) && validTree(os.before)) tree = clone(os.before);
+  else tree = normalize(removeLeaf(tree, id));
+  if (prefs.openSnaps) delete prefs.openSnaps[id];
+  renderMosaic(); persistLayout();
 }
 function openPanel(id) {
   if (leaves(tree).includes(id)) return;
+  const before = tree ? clone(tree) : null;
   const snap = prefs.closedSnaps && prefs.closedSnaps[id];
   const want = new Set([...leaves(tree), id]);
   let done = false;
@@ -5469,6 +5479,7 @@ function openPanel(id) {
   if (!done && id === 'spotify' && tree && leaves(tree).includes('sugg')) { tree = normalize(insertAt(tree, 'sugg', id, 'right')); done = true; }
   if (!done) tree = tree ? normalize({t: 'row', c: [tree, {p: id}], s: [78, 22]}) : {p: id};
   if (prefs.closedSnaps) delete prefs.closedSnaps[id];
+  if (before) { prefs.openSnaps = prefs.openSnaps || {}; prefs.openSnaps[id] = {before, after: treeSizeSig(tree)}; }
   renderMosaic(); persistLayout();
   if (id === 'spotify' && prefs.spUri && !SP.ctrlP && !SP.opening) spShow(prefs.spUri);
 }
@@ -6869,7 +6880,7 @@ function renderSbMenu() {
 /* ---------- Export / import des données ---------- */
 $('#export').onclick = () => {
   store.set('platine_meta', meta);
-  const blob = new Blob([JSON.stringify({app: 'platine', version: PLATINE_VERSION, exporte_le: new Date().toISOString(), meta, hist, bacs: crates.map(crateOut), playlists: playlists.map(plOut), sessions, exclusions: {ids: [...exclIds], crates: excl.crates, keys: [...exclKeys], names: excl.names}, liens: links, zappes: zaps, notesTransitions: rates, sessionEnCours: curSess, groupesGenres: ggroups, leFeu: fire, coupsDeCoeur: love, dispositions: layouts, dispositionsColonnes: layoutCols, reglages: Object.fromEntries(Object.entries(prefs).filter(([k]) => !['layout', 'closedSnaps', 'locked', 'sbCode'].includes(k)))}, null, 1)], {type: 'application/json'});
+  const blob = new Blob([JSON.stringify({app: 'platine', version: PLATINE_VERSION, exporte_le: new Date().toISOString(), meta, hist, bacs: crates.map(crateOut), playlists: playlists.map(plOut), sessions, exclusions: {ids: [...exclIds], crates: excl.crates, keys: [...exclKeys], names: excl.names}, liens: links, zappes: zaps, notesTransitions: rates, sessionEnCours: curSess, groupesGenres: ggroups, leFeu: fire, coupsDeCoeur: love, dispositions: layouts, dispositionsColonnes: layoutCols, reglages: Object.fromEntries(Object.entries(prefs).filter(([k]) => !['layout', 'closedSnaps', 'openSnaps', 'locked', 'sbCode'].includes(k)))}, null, 1)], {type: 'application/json'});
   const a = document.createElement('a');
   const d = new Date();
   a.href = URL.createObjectURL(blob);
