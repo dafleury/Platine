@@ -6696,8 +6696,9 @@ function handleCmd(c) {
   return true;
 }
 async function remoteInit() {
+  // v33 : sur GitHub Pages la page est aussi « servie » ; sans le script Python, on passe par Supabase
   if (!served) return sbInit();
-  try { const r = await fetch('/info'); if (!r.ok) return; remote.info = await r.json(); } catch (e) { return; }
+  try { const r = await fetch('/info'); if (!r.ok) return sbInit(); remote.info = await r.json(); if (!remote.info || !remote.info.pin) return sbInit(); } catch (e) { return sbInit(); }
   remote.on = true;
   $('#telWrap').style.display = '';
   const connect = () => {
