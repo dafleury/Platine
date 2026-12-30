@@ -152,7 +152,7 @@ nav button.on{color:var(--txt)}
     <div class="muted" style="font-size:12px;padding:14px 8px">Poignée ≡ pour déplacer · glisser vers la droite pour retirer</div>
   </section>
   <section class="view" id="vAfter" hidden>
-    <div class="hd"><h1>Après</h1></div>
+    <div class="hd"><h1>Après</h1><div class="seg" id="modeSeg" style="width:170px"><button data-m="soiree">Soirée</button><button data-m="maison">Maison</button></div></div>
     <div class="muted" id="afterRef" style="font-size:13px;padding:2px 8px 0"></div>
     <div class="seg" id="traj" style="margin:12px 8px 0"><button data-traj="-1"></button><button data-traj="0"></button><button data-traj="1"></button></div>
     <div style="padding:10px 8px 0"><button class="chip" id="poolBtn"></button></div>
@@ -164,7 +164,7 @@ nav button.on{color:var(--txt)}
 </div>
 
 <div id="player" aria-label="Lecture en cours">
-  <div class="ptop"><button class="ib" id="pClose" aria-label="Réduire"></button><div class="c"><small>Sur la platine</small><b><span class="dot" id="pDot"></span><span id="pStat">connexion…</span></b></div><button class="ib" id="pCfg" aria-label="Réglages de connexion"></button></div>
+  <div class="ptop"><button class="ib" id="pClose" aria-label="Réduire"></button><div class="c"><small id="pMode">Sur la platine</small><b><span class="dot" id="pDot"></span><span id="pStat">connexion…</span></b></div><button class="ib" id="pCfg" aria-label="Réglages de connexion"></button></div>
   <div id="pCv" class="none"></div>
   <div class="ptitle"><div class="m"><div class="t" id="pT">—</div><div class="a" id="pA"></div></div><button class="fireb" id="pFire" aria-label="C'est le feu"></button></div>
   <div class="prog"><div class="bar"><i id="pBar"></i></div><div class="tm"><span id="pPos">0:00</span><span id="pMix" style="color:var(--air)"></span><span id="pRem">-0:00</span></div></div>
@@ -195,7 +195,7 @@ nav button.on{color:var(--txt)}
 </div></div>
 <div class="sheet" id="confirm"><div class="box">
   <div style="font-weight:700;font-size:17px;padding:4px" id="cfT"></div>
-  <div class="muted" style="font-size:13px;padding:0 4px">Le morceau en cours sera remplacé, avec le fondu réglé dans Platine.</div>
+  <div class="muted" style="font-size:13px;padding:0 4px" id="cfS"></div>
   <button class="btn prim" id="cfOk">Confirmer</button><button class="btn" id="cfNo">Annuler</button>
 </div></div>
 <div class="toast" id="toast"></div>
@@ -236,6 +236,7 @@ const I = {
   back: sv('<path d="M15 6l-6 6 6 6"/>'), check: sv('<path d="M5 12l5 5 9-10"/>', {s: 14, w: 3}),
   tdown: sv('<path d="M6 6l12 12M18 10v8h-8"/>', {s: 16, w: 2.2}), tflat: sv('<path d="M4 12h16M14 6l6 6-6 6"/>', {s: 16, w: 2.2}), tup: sv('<path d="M6 18L18 6M10 6h8v8"/>', {s: 16, w: 2.2}),
   x: sv('<path d="M6 6l12 12M18 6L6 18"/>', {s: 18, w: 2.4}), chev: sv('<path d="M6 9l6 6 6-6"/>', {s: 14, w: 2.4}),
+  heart: sv('<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>', {f: 1}),
   eq: sv('<rect x="4" y="10" width="3" height="10"/><rect x="10.5" y="5" width="3" height="15"/><rect x="17" y="8" width="3" height="12"/>', {f: 1, s: 20})
 };
 $$('[data-ico]').forEach(e => e.innerHTML = I[e.dataset.ico]);
@@ -574,9 +575,14 @@ function renderNow() {
   const mc = $('#mCv'); if (a) { mc.dataset.cv = a.id; const d = covers.get(a.id + '|s'); paintCv(mc, d || ''); needCover(a.id, 's'); } else paintCv(mc, '');
   const playIco = st.playing ? 'pause' : 'play';
   if ($('#mPlay').dataset.i !== playIco) { $('#mPlay').innerHTML = I[playIco]; $('#mPlay').dataset.i = playIco; $('#pPlay').innerHTML = I[playIco + 'L']; }
-  const fired = !!(a && a.fired);
-  $('#mFire').style.color = fired ? 'var(--fire)' : '#6b7280';
-  $('#pFire').className = 'fireb' + (fired ? ' on' : ''); $('#pFire').innerHTML = I.fire + (a && a.fire ? `<small>${a.fire}</small>` : '');
+  const fired = !!(a && a.fired), mai = st.mode === 'maison', mk = mai ? I.heart : I.fire;
+  if ($('#mFire').dataset.m !== String(mai)) { $('#mFire').innerHTML = mk; $('#mFire').dataset.m = String(mai); $('#mFire').setAttribute('aria-label', mai ? 'Coup de cœur' : 'C\'est le feu'); $('#pFire').setAttribute('aria-label', mai ? 'Coup de cœur' : 'C\'est le feu'); }
+  const col = mai ? '#e2557b' : 'var(--fire)';
+  $('#mFire').style.color = fired ? col : '#6b7280';
+  $('#pFire').className = 'fireb' + (fired ? ' on' : ''); $('#pFire').style.color = fired ? col : ''; $('#pFire').style.background = fired && mai ? 'rgba(226,85,123,.16)' : '';
+  $('#pFire').innerHTML = mk + (a && a.fire ? `<small style="${mai ? 'background:#e2557b' : ''}">${a.fire}</small>` : '');
+  $('#pMode').textContent = 'Sur la platine · ' + (mai ? 'Maison' : 'Soirée');
+  $$('#modeSeg [data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === (mai ? 'maison' : 'soiree')));
   $('#pT').textContent = a ? a.title : '—';
   $('#pA').textContent = a ? a.artist + (a.bpm ? ' · ' + Math.round(a.bpm) + ' BPM' : '') : '';
   setBig(a ? a.id : '');
@@ -614,13 +620,14 @@ $('#mini').onclick = e => { if (e.target.closest('button')) return; openPlayer()
 $('#pClose').onclick = closePlayer;
 (function () { let y0 = null; const p = $('#player'); p.addEventListener('touchstart', e => { y0 = p.scrollTop <= 0 && !e.target.closest('input') ? e.touches[0].clientY : null; }, {passive: true}); p.addEventListener('touchmove', e => { if (y0 == null) return; const dy = e.touches[0].clientY - y0; if (dy > 0) { p.style.transition = 'none'; p.style.transform = `translateY(${dy}px)`; } }, {passive: true}); p.addEventListener('touchend', e => { if (y0 == null) return; const dy = (e.changedTouches[0].clientY - y0); p.style.transition = ''; p.style.transform = ''; if (dy > 110) closePlayer(); y0 = null; }); })();
 let cfFn = null;
-function confirmDo(text, fn) { $('#cfT').textContent = text; cfFn = fn; $('#confirm').classList.add('on'); }
+function confirmDo(text, fn, sub) { $('#cfT').textContent = text; $('#cfS').textContent = sub != null ? sub : 'Le morceau en cours sera remplacé, avec le fondu réglé dans Platine.'; cfFn = fn; $('#confirm').classList.add('on'); }
 $('#cfOk').onclick = () => { $('#confirm').classList.remove('on'); if (cfFn) cfFn(); };
 $('#cfNo').onclick = () => $('#confirm').classList.remove('on');
 $$('.sheet').forEach(sh => sh.addEventListener('click', e => { if (e.target === sh) sh.classList.remove('on'); }));
-const doFire = async () => { if (!st.onAir) return toast('Rien sur la platine'); const was = st.onAir.fired; if (await cmd({type: 'fire', id: st.onAir.id})) toast(was ? 'Flamme retirée' : 'C\'est le feu !'); };
+const doFire = async () => { if (!st.onAir) return toast('Rien sur la platine'); const was = st.onAir.fired, mai = st.mode === 'maison'; if (await cmd({type: 'fire', id: st.onAir.id})) toast(was ? (mai ? 'Coup de cœur retiré' : 'Flamme retirée') : (mai ? 'Coup de cœur !' : 'C\'est le feu !')); };
+$('#modeSeg').onclick = async e => { const b = e.target.closest('[data-m]'); if (!b || b.dataset.m === (st.mode || 'soiree')) return; confirmDo(b.dataset.m === 'maison' ? 'Passer en mode Maison ?' : 'Passer en mode Soirée ?', async () => { if (await cmd({type: 'mode', v: b.dataset.m})) toast(b.dataset.m === 'maison' ? 'Mode Maison' : 'Mode Soirée'); }, 'La session en cours est close. Les écoutes et les suggestions basculent sur ce mode, la musique continue.'); };
 $('#mFire').onclick = doFire; $('#pFire').onclick = doFire;
-const doPlay = () => confirmDo(st.playing ? 'Mettre la platine en pause ?' : 'Relancer la lecture sur la platine ?', () => cmd({type: 'pause'}));
+const doPlay = () => confirmDo(st.playing ? 'Mettre la platine en pause ?' : 'Relancer la lecture sur la platine ?', () => cmd({type: 'pause'}), '');
 $('#mPlay').onclick = doPlay; $('#pPlay').onclick = doPlay;
 $('#pNext').onclick = () => { if (!st.next) return toast('Rien à suivre'); confirmDo(`Enchaîner maintenant sur « ${st.next.title} » ?`, () => cmd({type: 'next'})); };
 $('#vol').addEventListener('input', e => { volDrag = true; volSent = Date.now(); $('#volV').textContent = e.target.value + ' %'; clearTimeout(volT); volT = setTimeout(() => cmd({type: 'vol', v: +e.target.value}), 120); });
