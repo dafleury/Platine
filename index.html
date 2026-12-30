@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Platine v32 — lecteur avec préécoute</title>
+<title>Platine v33 — lecteur avec préécoute</title>
 <style>
 :root{--bg:#121418;--panel:#1c2027;--panel2:#252b34;--line:#2f3642;--txt:#e7eaee;--mut:#8a93a0;--air:#3ecf8e;--cue:#e8e2d4;--trkA:#3ecf8e;--trkB:#4ea3ff;--warn:#ffb84d;--bad:#ff6b6b}
 *{box-sizing:border-box}
@@ -165,7 +165,6 @@ ul.crates li.csec{list-style:none;font-size:10px;letter-spacing:.08em;text-trans
 .nextBox.alert{border-color:var(--warn);animation:blink 1s steps(2,start) infinite}
 .nextBox.alert .lab{color:var(--warn)}
 .panel.short .hideShort{display:none!important}
-.panel.tiny .vinyl{width:44px;height:44px}
 .vinyl.cueV .label{background-color:var(--cue)}
 .panel[data-panel=platine] .vinyl .label{background-color:var(--trk,var(--air))}
 .panel.tiny .cover{width:40px;height:40px;font-size:16px}
@@ -3050,7 +3049,7 @@ function playedSong(t) {
   return played.has(t.id) || (home && homePlayed.ids.includes(t.id)) || playedKeys.has(songKey(t));
 }
 const SP = {ctrl: null, api: null, apiP: null, playing: false, uri: '', next: null, err: ''};   // v32 : cadre Spotify
-const PLATINE_VERSION = 32, PLATINE_DATE = '30/12/2026';
+const PLATINE_VERSION = 33, PLATINE_DATE = '30/12/2026';
 const played = new Set();
 // v20 : clore une session remet à zéro les « déjà joués » (le morceau sur la platine reste marqué)
 function resetPlayed() {
@@ -5551,6 +5550,17 @@ async function renderDataBox() {
 for (const [btn, menu] of [['#mCadres', '#menuCadres'], ['#mDispo', '#menuDispo'], ['#mSettings', '#menuSettings'], ['#mTel', '#menuTel']]) {
   $(btn).onclick = () => { const open = $(menu).classList.contains('open'); document.querySelectorAll('.menu.open').forEach(m => m.classList.remove('open')); if (!open) { renderMenus(); if (menu === '#menuTel') renderTelMenu(); if (menu === '#menuSettings') renderDataBox(); $(menu).classList.add('open'); } };
 }
+// v33 : le disque prend toute la hauteur libre au-dessus des commandes ; il ne rétrécit que quand la place manque vraiment
+function fitVinyl(p, w) {
+  const top = p.querySelector('.deckTop'), pb = p.querySelector('.pb'); if (!top || !pb) return;
+  const kids = [...pb.children].filter(k => k.offsetParent !== null), last = kids[kids.length - 1];
+  const cs = getComputedStyle(pb), pads = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+  const others = last.getBoundingClientRect().bottom - top.getBoundingClientRect().top - top.offsetHeight;
+  const avail = pb.clientHeight - pads - others - 4;
+  const side = Math.max(0, ...[...top.children].filter(k => !k.classList.contains('vinyl') && k.offsetParent !== null).map(k => k.offsetHeight));
+  p.style.setProperty('--vsz', Math.round(Math.max(44, Math.min(190, (w || p.offsetWidth) * 0.24, Math.max(avail, side)))) + 'px');
+}
+window.addEventListener('resize', () => ['platine', 'casque'].forEach(id => { const p = panelEl(id); if (p.offsetParent) fitVinyl(p); }));
 // Version réduite de la platine et du casque : on masque les ondes, on garde les commandes
 const ro = new ResizeObserver(entries => {
   for (const en of entries) {
@@ -5559,11 +5569,8 @@ const ro = new ResizeObserver(entries => {
     if (p.dataset.panel === 'platine') { p.classList.toggle('short', h < 400); p.classList.toggle('tiny', h < 270); p.classList.toggle('narrow', w < 560); }
     else if (p.dataset.panel === 'biblio') p.classList.toggle('narrow', w < 800);
     else { p.classList.toggle('short', h < 260); p.classList.toggle('tiny', h < 180); p.classList.toggle('narrow', w < 460); }
-    // Le disque grandit avec le cadre
-    if (p.dataset.panel === 'platine' || p.dataset.panel === 'casque') {
-      const k = p.dataset.panel === 'platine' ? 0.3 : 0.38;
-      p.style.setProperty('--vsz', Math.round(Math.max(64, Math.min(190, h * k, w * 0.24))) + 'px');
-    }
+    if (p.dataset.panel === 'platine' || p.dataset.panel === 'casque') fitVinyl(p, w);
+
   }
 });
 ro.observe(panelEl('biblio'));
