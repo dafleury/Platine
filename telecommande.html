@@ -130,6 +130,9 @@ nav button.on{color:var(--txt)}
 .toast{position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top));transform:translateX(-50%);background:#e9edf1;color:#121418;padding:9px 16px;border-radius:20px;font-size:13px;font-weight:500;display:none;z-index:40;white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
 .toast.on{display:flex;align-items:center;gap:10px}
 .toast button{font-weight:700;color:#1a7f52}
+li.tr.miss{opacity:.75}
+.spl{flex:0 0 auto;font-size:13px;font-weight:600;color:#1db954;text-decoration:none;padding:8px 10px;border:1px solid #1db954;border-radius:16px}
+.pnext .spl{margin-left:auto}
 #setup{padding:40px 20px;display:none;flex-direction:column;gap:10px}
 #setup input{background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:12px;width:100%}
 </style>
@@ -142,6 +145,8 @@ nav button.on{color:var(--txt)}
   <input id="sbK" placeholder="Clé publique" autocomplete="off">
   <input id="sbC" placeholder="Code de liaison" autocomplete="off" autocapitalize="characters">
   <button class="btn prim" id="setOk">Se connecter</button>
+  <button class="btn" id="setCopy">Copier le lien de connexion</button>
+  <div class="muted" style="font-size:12px">Pour ouvrir la télécommande dans un autre navigateur (Firefox, Chrome…) : copie ce lien, puis colle-le dans la barre d'adresse de l'autre navigateur.</div>
 </div>
 
 <div id="app">
@@ -282,6 +287,13 @@ $('#setOk').onclick = () => {
   cfg = {u: $('#sbU').value.trim().replace(/\/(rest|auth|realtime)\/v1.*$/, '').replace(/\/+$/, ''), k: $('#sbK').value.trim(), c: $('#sbC').value.trim().toUpperCase()};
   LS.set('u', cfg.u); LS.set('k', cfg.k); LS.set('c', cfg.c); start();
 };
+$('#setCopy').onclick = async () => {
+  const u = $('#sbU').value.trim() || cfg.u, k = $('#sbK').value.trim() || cfg.k, c = $('#sbC').value.trim() || cfg.c;
+  if (!u || !k || !c) return toast('Il manque une information de connexion');
+  const link = location.origin + location.pathname + '#u=' + encodeURIComponent(u) + '&k=' + encodeURIComponent(k) + '&c=' + encodeURIComponent(c);
+  try { await navigator.clipboard.writeText(link); toast('Lien copié : colle-le dans l\'autre navigateur'); }
+  catch (e) { window.prompt('Copie ce lien :', link); }
+};
 $('#bCfg').onclick = askPin; $('#pCfg').onclick = askPin;
 function setStat(on, txt) { $('#dot').classList.toggle('on', on); $('#pDot').classList.toggle('on', on); $('#pStat').textContent = txt; if (!on) $('#mA').textContent = txt; }
 async function start() {
@@ -295,7 +307,7 @@ async function start() {
   chan.on('broadcast', {event: 'state'}, ({payload}) => { st = payload; stAt = Date.now(); renderAll(); });
   chan.on('broadcast', {event: 'ack'}, ({payload: p}) => { if (p.to !== me) return; const f = pend.get(p.id); if (f) { pend.delete(p.id); if (!p.ok) toast(p.err || 'Refusé'); f(p.ok); } });
   chan.on('broadcast', {event: 'cover'}, ({payload}) => gotCover(payload));
-  chan.on('broadcast', {event: 'crate'}, ({payload: p}) => { if (p.to !== me) return; crateSets.set(p.id, new Set(p.ids)); crateLists.set(p.id, p.ids); crateAsked.delete(p.id); renderLib(); });
+  chan.on('broadcast', {event: 'crate'}, ({payload: p}) => { if (p.to !== me) return; crateSets.set(p.id, new Set(p.ids)); crateLists.set(p.id, p.ids); crateMiss.set(p.id, p.miss || []); crateAsked.delete(p.id); renderLib(); });
   chan.on('broadcast', {event: 'libinfo'}, ({payload: p}) => { if (p.v !== libVer) send('getlib', {from: me}); });
   chan.on('broadcast', {event: 'lib'}, ({payload: p}) => {
     if (!libParts || libParts.v !== p.v) libParts = {v: p.v, n: p.n, parts: {}};
@@ -358,7 +370,7 @@ let mode = LS.get('mode') || 'titres', drill = null, artists = [], albums = [];
 let binSel = [], binMode = 'and';
 try { const b = JSON.parse(LS.get('bins') || '{}'); binSel = b.sel || []; binMode = b.mode === 'or' ? 'or' : 'and'; } catch (e) {}
 let binPick = [];
-const crateSets = new Map(), crateAsked = new Set(), crateLists = new Map();
+const crateSets = new Map(), crateAsked = new Set(), crateLists = new Map(), crateMiss = new Map();
 const isPlFam = f => f.k === 'pl' || (!f.k && f.n === 'Playlists');
 const plFams = () => st.pool ? st.pool.fams.filter(isPlFam) : [];
 function setLib(items) {
@@ -414,6 +426,8 @@ function renderLib() {
     else if (drill.kind === 'pl') { if (!crateSet(drill.key)) { $('#lib').innerHTML = '<li class="note">Chargement de la playlist…</li>'; $('#libMore').textContent = ''; return; } list = (crateLists.get(drill.key) || []).map(id => byId.get(id)).filter(Boolean); }
     else { const ids = drill.kind === 'bins' ? drill.ids : [drill.key], sets = ids.map(crateSet); if (sets.some(x => !x)) { $('#lib').innerHTML = '<li class="note">Chargement du bac…</li>'; $('#libMore').textContent = ''; return; } list = lib.filter(t => drill.mode === 'or' ? sets.some(S => S.has(t.id)) : sets.every(S => S.has(t.id))); }
     listTracks(list, s, 500);
+    const miss = drill.kind === 'pl' ? (crateMiss.get(drill.key) || []).filter(m => !s || norm(m.t + ' ' + m.a).includes(s)) : [];
+    if (miss.length) $('#lib').insertAdjacentHTML('beforeend', `<li class="sec">Pas dans ta bibliothèque (${miss.length})</li>` + miss.map(m => `<li class="tr miss"><div class="cv none"></div><div class="m"><div class="t">${esc(m.t)}</div><div class="s">${esc(m.a)}</div></div><a class="spl" href="${esc(m.u)}" target="_blank" rel="noopener">Spotify ↗</a></li>`).join(''));
   } else if (mode === 'titres') {
     let list = lib;
     if (binSel.length) { const sets = binSel.map(crateSet); if (sets.some(x => !x)) { $('#lib').innerHTML = '<li class="note">Chargement des bacs…</li>'; $('#libMore').textContent = ''; return; } list = lib.filter(t => binMode === 'or' ? sets.some(S => S.has(t.id)) : sets.every(S => S.has(t.id))); }
@@ -455,7 +469,7 @@ function openSheet(id) {
 }
 function listClick(e) {
   if (swiped()) return;
-  const li = e.target.closest('li.tr'); if (!li) return;
+  const li = e.target.closest('li.tr'); if (!li || li.classList.contains('miss')) return;
   const pk = e.target.closest('[data-pick]');
   if (pk) { const id = pk.dataset.pick; binPick = binPick.includes(id) ? binPick.filter(x => x !== id) : binPick.concat(id); renderLib(); return; }
   if (li.dataset.artist != null) { drill = {kind: 'artist', key: li.dataset.artist}; window.scrollTo(0, 0); return renderLib(); }
@@ -650,7 +664,8 @@ function renderNow() {
   const tr = st.trans;
   $('#trans').classList.toggle('on', !!tr);
   if (tr) { $('#trT').textContent = tr.ta + ' → ' + tr.tb; $('#rUp').classList.toggle('up', tr.v > 0); $('#rDown').classList.toggle('down', tr.v < 0); }
-  $('#pNextRow').innerHTML = n ? `${cvHtml(n.id)}<div class="m">${n.fromQueue ? 'À suivre' : 'Choix auto'} · <span style="color:var(--txt)">${esc(n.title)}</span> — ${esc(n.artist)}</div>` : '<div class="m">File vide</div>';
+  if (st.spNext) $('#pNextRow').innerHTML = `<div class="cv none"></div><div class="m">Puis Spotify · <span style="color:var(--txt)">${esc(st.spNext.label)}</span></div><a class="spl" href="${esc(st.spNext.url)}" target="_blank" rel="noopener">Ouvrir ↗</a>`;
+  else $('#pNextRow').innerHTML = n ? `${cvHtml(n.id)}<div class="m">${n.fromQueue ? 'À suivre' : 'Choix auto'} · <span style="color:var(--txt)">${esc(n.title)}</span> — ${esc(n.artist)}</div>` : '<div class="m">File vide</div>';
   if (n) needCover(n.id, 's');
   tickPos();
 }
