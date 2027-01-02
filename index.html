@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Platine v34 — lecteur avec préécoute</title>
+<title>Platine v35 — lecteur avec préécoute</title>
 <style>
 :root{--bg:#121418;--panel:#1c2027;--panel2:#252b34;--line:#2f3642;--txt:#e7eaee;--mut:#8a93a0;--air:#3ecf8e;--cue:#e8e2d4;--trkA:#3ecf8e;--trkB:#4ea3ff;--warn:#ffb84d;--bad:#ff6b6b}
 *{box-sizing:border-box}
@@ -3049,7 +3049,7 @@ function playedSong(t) {
   return played.has(t.id) || (home && homePlayed.ids.includes(t.id)) || playedKeys.has(songKey(t));
 }
 const SP = {halt: null, ctrl: null, api: null, apiP: null, playing: false, uri: '', next: null, err: ''};   // v32 : cadre Spotify
-const PLATINE_VERSION = 34, PLATINE_DATE = '30/12/2026';
+const PLATINE_VERSION = 35, PLATINE_DATE = '30/12/2026';
 const played = new Set();
 // v20 : clore une session remet à zéro les « déjà joués » (le morceau sur la platine reste marqué)
 function resetPlayed() {
@@ -3073,7 +3073,7 @@ function saveMeta(t) {
   meta[t.id] = {bpm: t.bpm, bpmSrc: t.bpmSrc, key: t.key, notes: t.notes, dur: t.dur, inPt: t.inPt, outPt: t.outPt, inSrc: t.inSrc, outSrc: t.outSrc,
                 year: t.yearSrc ? t.year : undefined, yearSrc: t.yearSrc || undefined, genre: t.genreSrc ? t.genre : undefined, genreSrc: t.genreSrc || undefined, styles: t.styles && t.styles.length ? t.styles : undefined,
                 lufs: t.lufs, peak: t.peak, onr: t.onr, brt: t.brt, energy: t.energy, fail: t.fail || undefined, aud: t.aud,
-                loops: t.loops && t.loops.length ? t.loops : undefined};
+                loops: t.loops && t.loops.length ? t.loops : undefined, added: t.added || (meta[t.id] && meta[t.id].added) || undefined};
   clearTimeout(metaTimer);
   metaTimer = setTimeout(() => store.set('platine_meta', meta), 800);
   if (typeof remote === 'object') remote.libDirty = true;
@@ -3363,6 +3363,7 @@ function applyMeta(t, m) {
   if (m.year !== undefined && m.year !== null) { t.year = m.year; t.yearSrc = m.yearSrc || 'manuel'; }
   if (m.genre !== undefined && m.genre !== null) { t.genre = m.genre; t.genreSrc = m.genreSrc || 'manuel'; }
   if (Array.isArray(m.styles)) t.styles = m.styles;
+  if (m.added) t.added = m.added;
   for (const k of ['inPt', 'outPt', 'inSrc', 'outSrc', 'lufs', 'peak', 'onr', 'brt', 'energy', 'fail']) if (m[k] != null) t[k] = m[k];
   if (Array.isArray(m.loops)) t.loops = m.loops;
   t.cam = toCamelot(t.key);
@@ -3986,7 +3987,7 @@ $('#folderInput').addEventListener('change', async e => {
   const all = [...e.target.files];
   const files = all.filter(f => AUDIO_RE.test(f.name));
   const ignored = all.filter(f => OTHER_AUDIO_RE.test(f.name));
-  const known = new Set(tracks.map(t => t.id));
+  const known = new Set(tracks.map(t => t.id)), hadLib = Object.keys(meta).length > 0;
   e.target.value = '';
   if (!files.length) { setStatus('Aucun fichier audio (mp3, m4a, flac, ogg, opus, wav) trouvé dans ce dossier.'); return; }
   const tok = ++loadToken;
@@ -4015,6 +4016,8 @@ $('#folderInput').addEventListener('change', async e => {
   computeLibraryStats();
   todo = tracks.filter(needsAnalysis).map(t => t.id);
   loadReport(known, ignored);
+  // v35 : date d'arrivée des nouveaux morceaux (jamais au tout premier chargement, où tout serait « nouveau »)
+  if (hadLib) { const now = Date.now(); let n = 0; for (const t of tracks) if (!meta[t.id]) { t.added = now; meta[t.id] = {added: now}; n++; } if (n) store.set('platine_meta', meta); }
   diskLost = false; document.querySelector('.notice[data-id=disk]')?.remove();
   if (onAir && byId.has(onAir)) memLoad(byId.get(onAir), 0);
   renderAll(); renderFiche();
@@ -4176,6 +4179,7 @@ function crateHas(c, t, depth) {
   if (r.inCrate) { const o = crateById(r.inCrate); if (!o || o === c || (depth || 0) > 3 || !crateHas(o, t, (depth || 0) + 1)) return false; }
   if (r.playsMin && playsOf(t.id).n < r.playsMin) return false;
   if (r.topN && !topSet(c).has(t.id)) return false;
+  if (r.addedDays && Date.now() - addedAt(t) > r.addedDays * 864e5) return false;
   return true;
 }
 const cratesOf = t => crates.filter(c => crateHas(c, t));
@@ -4190,8 +4194,12 @@ function addToCrate(c, ids) {
   saveCrates(); renderAll(); renderFiche();
   setStatus(`${n} morceau(x) ajouté(s) au bac « ${c.name} ».`);
 }
+// v35 : date d'ajout : le jour où Platine a vu le morceau pour la première fois, sinon la date du fichier sur le disque
+const addedAt = t => (t && (t.added || (meta[t.id] && meta[t.id].added) || (t.file && t.file.lastModified))) || 0;
+const fmtDay = ms => { if (!ms) return ''; const d = new Date(ms); return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear(); };
 function rulesSummary(r) {
   const p = [];
+  if (r.addedDays) p.push(`ajoutés depuis moins de ${r.addedDays} jours`);
   if (r.bpmMin || r.bpmMax) p.push(`BPM ${r.bpmMin || '…'}–${r.bpmMax || '…'}`);
   if (r.yearMin || r.yearMax) p.push(`années ${r.yearMin || '…'}–${r.yearMax || '…'}`);
   if (r.genreEq) p.push(`genre = ${r.genreEq}`);
@@ -4275,6 +4283,7 @@ function crateEditHtml(c) {
     <label>Tons (ex. 8A 9A 8B)<input id="eKeys" value="${esc(r.keys || '')}"></label>
     <label>Notes contiennent<input id="eNotes" value="${esc(r.notes || '')}"></label>
     <label>Énergie (min – max, de 1 à 5)</label><div class="two"><input id="eEmin" type="number" min="1" max="5" value="${r.eMin || ''}"><input id="eEmax" type="number" min="1" max="5" value="${r.eMax || ''}"></div>
+    <label>Ajoutés à la bibliothèque depuis moins de (jours)</label><input id="eAdd" type="number" min="1" placeholder="ex. 30" value="${r.addedDays || ''}">
     <label>Écoutes : minimum – garder les N plus joués</label><div class="two"><input id="ePmin" type="number" min="1" placeholder="ex. 5" value="${r.playsMin || ''}"><input id="eTop" type="number" min="1" placeholder="ex. 50" value="${r.topN || ''}"></div>
     <label>Seulement dans le bac<select id="eIn"><option value="">—</option>${manOpts}</select></label>` : ''}
     <label style="display:flex;gap:6px;align-items:center"><input id="eExcl" type="checkbox" style="width:auto;margin:0" ${excl.crates.includes(c.id) ? 'checked' : ''}> Exclure ce bac des suggestions</label>
@@ -4295,7 +4304,7 @@ function wireCrateEdit(c) {
       c.rules = {bpmMin: num('#eBmin'), bpmMax: num('#eBmax'), yearMin: num('#eYmin'), yearMax: num('#eYmax'),
                  genreEq: c.rules && c.rules.genreEq ? g : '', genre: c.rules && c.rules.genreEq ? '' : g,
                  keys: $('#eKeys').value.trim(), notes: $('#eNotes').value.trim(), inCrate: $('#eIn').value, eMin: num('#eEmin'), eMax: num('#eEmax'),
-                 playsMin: num('#ePmin'), topN: num('#eTop'), group: c.rules && c.rules.group || '', fire: !!(c.rules && c.rules.fire), love: !!(c.rules && c.rules.love)};   // le groupe et la flamme sont conservés
+                 playsMin: num('#ePmin'), topN: num('#eTop'), addedDays: num('#eAdd'), group: c.rules && c.rules.group || '', fire: !!(c.rules && c.rules.fire), love: !!(c.rules && c.rules.love)};   // le groupe et la flamme sont conservés
     }
     editCrate = null; delArm = null; saveCrates(); renderAll(); renderFiche();
   };
@@ -4320,7 +4329,8 @@ $('#crates').addEventListener('click', e => {
   const one = selCrates.length === 1 && crateById(selCrates[0]);
   if (one && one.type === 'playlist') { sortKey = 'pl'; sortDir = 1; }
   else if (one && one.rules && (one.rules.topN || one.rules.playsMin)) { sortKey = 'plays'; sortDir = 1; }
-  else if (sortKey === 'pl' || sortKey === 'plays') { sortKey = 'artist'; sortDir = 1; }
+  else if (one && one.rules && one.rules.addedDays) { sortKey = 'added'; sortDir = 1; }
+  else if (sortKey === 'pl' || sortKey === 'plays' || sortKey === 'added') { sortKey = 'artist'; sortDir = 1; }
   autoPick.id = null;
   renderAll();
 });
@@ -4905,6 +4915,7 @@ function cmp(a, b) {
     case 'bpm': x = a.bpm || 999; y = b.bpm || 999; break;
     case 'dur': x = a.dur || 0; y = b.dur || 0; break;
     case 'plays': x = -playsOf(a.id).tot; y = -playsOf(b.id).tot; break;
+    case 'added': x = -addedAt(a); y = -addedAt(b); break;
     case 'playsS': x = -playsOf(a.id).s; y = -playsOf(b.id).s; break;
     case 'playsM': x = -playsOf(a.id).m; y = -playsOf(b.id).m; break;
     case 'kbps': x = qualOf(a).k || 1e6; y = qualOf(b).k || 1e6; break;   // les plus faibles d'abord   // les plus joués d'abord
@@ -4934,6 +4945,7 @@ const LIB_COLS = [
   {k: 'energy', lbl: '⚡', name: '⚡ Énergie', hint: 'Énergie de 1 à 5', w: 40, num: true, cell: t => energyOf(t) ? (t.energy ? '<b>' + t.energy + '</b>' : energyOf(t)) : ''},
   {k: 'year', lbl: 'Année', w: 56, num: true, opt: true, cell: t => t.year || ''},
   {k: 'dur', lbl: 'Durée', w: 52, num: true, opt: true, cell: t => t.dur ? fmt(t.dur) : ''},
+  {k: 'added', lbl: 'Ajouté', hint: 'Date d\'arrivée dans la bibliothèque (ou date du fichier pour les morceaux déjà là avant la v35)', w: 86, off: true, cell: t => fmtDay(addedAt(t))},
   {k: 'plays', lbl: 'Écoutes', hint: "Nombre total de passages d'au moins 30 s dans tes sessions (soirée + maison)", w: 62, num: true, opt: true, tip: t => (p => p.tot ? `${p.tot} écoute${p.tot > 1 ? 's' : ''} : ${p.s} en soirée, ${p.m} à la maison` : '')(playsOf(t.id)), cell: t => playsOf(t.id).tot || ''},
   {k: 'playsS', lbl: 'Soirée', name: 'Écoutes soirée', hint: 'Écoutes en mode Soirée', w: 58, num: true, off: true, cell: t => playsOf(t.id).s || ''},
   {k: 'playsM', lbl: 'Maison', name: 'Écoutes maison', hint: 'Écoutes en mode Maison', w: 62, num: true, off: true, cell: t => playsOf(t.id).m || ''},
@@ -6655,7 +6667,9 @@ function crateIdsOrdered(c) {
   if (!c) return [];
   const pl = c.type === 'playlist' ? plById(c.plId) : null;
   if (pl) { const seen = new Set(); return pl.rows.filter(r => r.st === 'ok' && r.id && byId.has(r.id) && !seen.has(r.id) && seen.add(r.id)).map(r => r.id); }
-  return tracks.filter(t => crateHas(c, t)).map(t => t.id);
+  const L = tracks.filter(t => crateHas(c, t));
+  if (c.rules && c.rules.addedDays) L.sort((a, b) => addedAt(b) - addedAt(a));
+  return L.map(t => t.id);
 }
 function crateMissing(c) {
   const pl = c && c.type === 'playlist' ? plById(c.plId) : null;
@@ -6962,6 +6976,7 @@ $('#sMin').onchange = e => { prefs.sessMin = Math.max(1, Math.min(200, +e.target
 setAutoSugg(prefs.autoSugg);
 document.body.classList.toggle('locked', !!prefs.locked); $('#lockBtn').textContent = prefs.locked ? '🔒' : '🔓';
 applyLayout(prefs.layout);
+if (!prefs.newBacMade) { prefs.newBacMade = true; if (!crates.some(c => c.rules && c.rules.addedDays)) { const c = newCrate('auto', '🆕 Nouveautés', {addedDays: 30}); c.color = '#f5a524'; saveCrates(); } savePrefs(); }
 // v32 : publiée sur GitHub Pages, la page reste disponible hors ligne après une première visite
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 if (prefs.spUri && leaves(tree).includes('spotify')) spShow(prefs.spUri);
